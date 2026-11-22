@@ -13,8 +13,14 @@ compares like with like.*
   of 88 bits, `zq::poly<4096>`): xi_2 = `PARTIES` = 4; the secret key shared
   additively by a dealer; each trustee publishes [[s_j]] at key generation;
   for the tally (u, v) it publishes t_j = s_j u + p E_j with drowning noise
-  E_j, a commitment [[E_j]], a linear proof (`dlin_*`, Pi_LIN) and the noise
-  bound proof (`pibnd` built with `-DPIBND_DEC`). The paper's own decryption
+  E_j, a commitment [[E_j]], a linear proof (`dlin_*`, Pi_LIN) and an
+  **exact** bound proof on E_j: ntru_voting_impl's `PISMALL_DEC` relation
+  (E_j + B in ND base-3 digits with a closing weight, so exactly [-B, B]) on
+  lattice-verifiable-mixnet's PiSMALL engine, which already runs on
+  `zq::poly<4096>` over one large prime. Not lvm's `pibnd` (`-DPIBND_DEC`):
+  it is relaxed, B-hat = sqrt(2N) * 0.954 B N sqrt(NTI tau / 2), and its slack
+  enters q multiplied by p. lvm's p is 2; here p ~ 2^23.3, and even at tau = 1
+  B_DDec = 2 p xi B-hat ~ 2^100.8, so q ~ 2^102, past what N = 4096 holds. The paper's own decryption
   proof (`verifiable-decryption-BGV`, an l2 shortness proof) is not used: its
   slack, sqrt(130 * 2 * 4 * N) on top of the l2-to-infinity sqrt(N), would
   need q ~ 2^109, which N = 4096 cannot hold at 128 bits.
@@ -31,12 +37,27 @@ compares like with like.*
 - **q is one prime**, not a CRT product: the ballot proof needs a challenge
   difference invertible in every NTT slot, probability ~ d / q per proof
   (2^-50 today at q ~ 2^62; two 40-bit primes would give ~2^-27). Candidate:
-  q = 2^80 - 196607 = 1208925819614629174509569, 2^16 | q - 1, ~143 bits
-  (rough core-SVP, ternary secret and noise, m = N). **To be confirmed**
-  against lvm's correctness condition q > 2 (B_Dec + B_DDec), B_DDec carrying
-  Pi_BND's extraction slack; the room at N = 4096 goes to about 2^87
-  (128 bits). If the slack does not fit, the next prime up, as lvm chose its
-  88 bits.
+  q = 2^80 - 196607 = 1208925819614629174509569, 2^16 | q - 1, ~142 bits
+  (rough core-SVP, ternary secret and noise, m = N).
+
+## Final parameters (Phase 0, 2026-11-22)
+
+- Tally noise: Hoeffding over NV (2N + 1) independent terms in [-1, 1] and a
+  union bound over N coefficients at 2^-128: ||e||_inf <= 40019 (2^15.29)
+  at NV = 1000. B_Dec = p 40019 + NV LC ~ 2^38.54.
+- B_Drown = floor(2^40 B_Dec / (p xi_2)) = 11000338985479701 (2^53.29) at
+  NV = 1000, LC = 1; ND = 35 digits.
+- Correctness and soundness, B_Dec + p xi_2 B_Drown <= (q - 1)/2: q must
+  exceed 2^79.54; 2^80 - 196607 clears it by 0.46 bits, for NV up to about
+  1900 (2^80.04 at NV = 2000). The code derives B_Drown from NV and LC and
+  checks this at compile time.
+- Ballot proof at the new q: BDLOP hiding, rank-1 MLWE with ternary secret
+  and errors, 142.1 bits whatever the number of samples (1 to 40 N);
+  binding, MSIS of height MU = 1 at the same infinity bound (~2^33), only
+  harder than at 2^62; a challenge difference fails to be invertible with
+  probability about d / q = 2^-68 (2^-50 today). The protocol and its
+  rejection sampling (delta_1, beta_1) do not depend on q; its uniform
+  elements are published at 80 bits instead of 62.
 
 ## Security of BGV at N = 4096 (`LWE.estimate.rough`, ternary s and e, m = N)
 
