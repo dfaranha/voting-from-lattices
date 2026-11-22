@@ -26,6 +26,16 @@
  *
  * Randomness is SHAKE256 keyed with 32 bytes from getrandom(2), drawn as a
  * stream. Single-threaded.
+ *
+ * The trustees' code (trustees/, from lattice-verifiable-mixnet) runs on this
+ * same zq::poly<4096>: two class templates of that name in one program would
+ * break the one-definition rule. So the part of lattice-verifiable-mixnet's
+ * zq.hpp and nfl.hpp that its code calls is here too, with the same meaning:
+ * the names zq::MODULUS, add, sub, neg, mul, pow and inv; poly(int);
+ * the samplers nfl::ZO_dist and nfl::hwt_dist; bits_in_moduli_product(); and
+ * nfl::fastrandombytes_seed / _reseed / _is_public, which key the stream with
+ * a public hash to derive challenges (SHAKE256 here, AES-256 in counter mode
+ * there).
  */
 #ifndef ZQ_HPP
 #define ZQ_HPP
@@ -36,6 +46,8 @@
 #include <algorithm>
 #include <initializer_list>
 #include <iterator>
+#include <limits>
+#include <vector>
 #include <stdexcept>
 #include <gmpxx.h>
 #include <sys/random.h>
@@ -50,6 +62,15 @@ struct uniform {};
 struct non_uniform {
 	uint64_t upper_bound;
 	explicit non_uniform(uint64_t ub) : upper_bound(ub) {}
+};
+/* lattice-verifiable-mixnet's two other tags, NFLlib's own definitions. */
+struct hwt_dist { // hamming weight distribution.
+	uint32_t hwt;
+	hwt_dist(uint32_t hwt_) : hwt(hwt_) {}
+};
+struct ZO_dist { // zero distribution.
+	uint8_t rho; // P(1) = P(-1) = (rho/0xFF)/2, P(0) = 1 - P(1) - P(-1)
+	ZO_dist(uint8_t rho_ = 0x7F) : rho(rho_) {}
 };
 }
 
@@ -111,6 +132,16 @@ static inline u128 powmod(u128 a, u128 e) {
 	return r;
 }
 
+/* The names lattice-verifiable-mixnet's zq.hpp gives the same operations. */
+static constexpr u128 MODULUS = Q;
+static inline u128 add(u128 a, u128 b) { return addmod(a, b); }
+static inline u128 sub(u128 a, u128 b) { return submod(a, b); }
+static inline u128 neg(u128 a) { return submod(0, a); }
+static inline u128 mul(u128 a, u128 b) { return mulmod(a, b); }
+static inline u128 pow(u128 a, u128 e) { return powmod(a, e); }
+/* a^-1 mod Q, for a != 0. */
+static inline u128 inv(u128 a) { return powmod(a, Q - 2); }
+
 /* An unsigned __int128 to and from GMP, which has no 128-bit setters. */
 static inline void to_mpz(mpz_t out, u128 v) {
 	const uint64_t w[2] = { (uint64_t) v, (uint64_t) (v >> 64) };
@@ -128,10 +159,15 @@ static inline u128 mod_mpz(mpz_srcptr in) {
 	return (u128) w[0] | ((u128) w[1] << 64);
 }
 
-/* The stream every sampler draws from: SHAKE256 keyed from the system. */
+/* The stream every sampler draws from: SHAKE256 keyed from the system. The
+ * trustees' linear proofs also draw their challenges from it, keyed with a
+ * public hash by nfl::fastrandombytes_seed() and switched back to the secret
+ * stream by nfl::fastrandombytes_reseed() as soon as they are drawn, as
+ * lattice-verifiable-mixnet does with its AES stream. While it is public
+ * nothing secret may be drawn: the Gaussian sampler checks is_public(). */
 class prng {
-	shake256incctx st;
-	bool keyed = false;
+	shake256incctx st, pub;
+	bool keyed = false, seeded = false;
 	void key() {
 		uint8_t seed[32];
 		size_t got = 0;
@@ -146,9 +182,24 @@ class prng {
 	}
 public:
 	void bytes(uint8_t *out, size_t len) {
+		if (seeded) {
+			shake256_inc_squeeze(out, len, &pub);
+			return;
+		}
 		if (!keyed) key();
 		shake256_inc_squeeze(out, len, &st);
 	}
+	/* The stream SHAKE256(label || s), for 32 public bytes s. */
+	void seed(const uint8_t s[32]) {
+		static const char label[] = "zq public stream";
+		shake256_inc_init(&pub);
+		shake256_inc_absorb(&pub, (const uint8_t *) label, sizeof(label) - 1);
+		shake256_inc_absorb(&pub, s, 32);
+		shake256_inc_finalize(&pub);
+		seeded = true;
+	}
+	void reseed() { seeded = false; }
+	bool is_public() const { return seeded; }
 	static prng &get() {
 		static prng p;
 		return p;
@@ -203,6 +254,12 @@ public:
 	poly(nfl::uniform const &) { set_uniform(); }
 	poly(nfl::non_uniform const &m) { set_bounded(m.upper_bound); }
 	poly(value_type v, bool reduce_coeffs = true) { set(v, reduce_coeffs); }
+	/* The constant v, negative ones too, as lattice-verifiable-mixnet's
+	 * poly(int): without it poly p = 1 would also match the samplers' tags,
+	 * which are implicitly constructible from integers. */
+	poly(int v) : poly(v < 0 ? neg((u128) (-(int64_t) v)) : (u128) v) {}
+	poly(nfl::ZO_dist const &m) { set(m); }
+	poly(nfl::hwt_dist const &m) { set(m); }
 	poly(std::initializer_list<value_type> values, bool reduce_coeffs = true) {
 		set(values, reduce_coeffs);
 	}
@@ -246,6 +303,57 @@ public:
 			_data[i] = reduce_coeffs ? v % Q : v;
 		}
 		for (; i < Degree; i++) _data[i] = 0;
+	}
+
+	void set(nfl::uniform const &) { set_uniform(); }
+
+	/* +-1 with probability (rho + 1) / 512 each, else 0, as NFLlib's ZO_dist
+	 * (lattice-verifiable-mixnet's zq.hpp, the same code). */
+	void set(nfl::ZO_dist const &m) {
+		uint8_t rnd[Degree];
+
+		prng::get().bytes(rnd, sizeof(rnd));
+		for (size_t i = 0; i < Degree; i++) {
+			_data[i] = rnd[i] <= m.rho ? ((rnd[i] & 2) ? Q - 1 : 1) : 0;
+		}
+	}
+
+	/* hwt coefficients +-1 at uniform positions, the others 0, as NFLlib's
+	 * hwt_dist: reservoir sampling of the positions, then a sign each
+	 * (lattice-verifiable-mixnet's zq.hpp, the same code). */
+	void set(nfl::hwt_dist const &m) {
+		if (m.hwt == 0 || m.hwt > Degree) {
+			throw std::runtime_error("zq: hwt_dist weight out of range");
+		}
+		/* (n, not lattice-verifiable-mixnet's k: params.hpp defines k as a
+		 * macro.) */
+		std::vector<size_t> hit(m.hwt), rnd(m.hwt);
+		for (size_t j = 0; j < m.hwt; j++) hit[j] = j;
+		auto ptr = rnd.end();
+		for (size_t n = m.hwt; n < Degree; ++n) {
+			size_t pos;
+			const size_t lim = std::numeric_limits<size_t>::max() / n;
+			for (;;) {
+				if (ptr == rnd.end()) {
+					prng::get().bytes((uint8_t *) rnd.data(),
+							rnd.size() * sizeof(size_t));
+					ptr = rnd.begin();
+				}
+				pos = *ptr++;
+				if (pos <= lim * n) {
+					pos %= n;
+					break;
+				}
+			}
+			if (pos < m.hwt) {
+				hit[pos] = n;
+			}
+		}
+		std::fill(begin(), end(), 0);
+		prng::get().bytes((uint8_t *) rnd.data(), rnd.size() * sizeof(size_t));
+		for (size_t j = 0; j < hit.size(); j++) {
+			_data[hit[j]] = (rnd[j] & 2) ? 1 : Q - 1;
+		}
 	}
 
 	/* Uniform in [0, q), by rejection on 80-bit draws: q is within 2^18 of
@@ -294,6 +402,7 @@ public:
 	value_type const &operator()(size_t, size_t i) const { return _data[i]; }
 
 	static constexpr value_type get_modulus(size_t) { return Q; }
+	static constexpr size_t bits_in_moduli_product() { return Q_BITS; }
 	static mpz_srcptr moduli_product() {
 		static struct m {
 			mpz_t v;
@@ -379,6 +488,20 @@ template <class P> inline P shoup(P const &product, P const &) { return product;
 
 inline void fastrandombytes(unsigned char *r, unsigned long long rlen) {
 	zq::prng::get().bytes(r, (size_t) rlen);
+}
+
+/* Key the stream with 32 public bytes s; every caller does so to derive
+ * challenges and calls fastrandombytes_reseed() as soon as they are drawn. */
+inline void fastrandombytes_seed(const unsigned char *s) {
+	zq::prng::get().seed(s);
+}
+/* Back to the secret stream. */
+inline void fastrandombytes_reseed() {
+	zq::prng::get().reseed();
+}
+/* Whether the stream is keyed with a caller's, public, seed. */
+inline int fastrandombytes_is_public() {
+	return zq::prng::get().is_public();
 }
 
 }	/* namespace nfl */
