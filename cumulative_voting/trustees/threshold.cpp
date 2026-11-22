@@ -24,8 +24,8 @@
 #include <cmath>
 #include <gmp.h>
 
-/* First: common.h defines PARTIES as a macro, which threshold.h names in its
- * namespace. */
+/* First: threshold.h is self-contained; common.h defines PARTIES as a macro
+ * (the election knob), which is why threshold.h names the count TRUSTEES. */
 #include "threshold.h"
 #include "common.h"
 #include "serial.h"
@@ -312,7 +312,7 @@ void key_free(key *ck) {
 	delete ck;
 }
 
-void deal(secret sh[PARTIES], std::vector<uint8_t> S[PARTIES], const poly &sk,
+void deal(secret sh[TRUSTEES], std::vector<uint8_t> S[TRUSTEES], const poly &sk,
 		key &ck) {
 	poly rest = sk;
 
@@ -450,7 +450,7 @@ verdict verify_partial(poly &t, const std::vector<uint8_t> &pub,
 	return out;
 }
 
-void combine(poly &m, const poly &v, const poly t[PARTIES]) {
+void combine(poly &m, const poly &v, const poly t[TRUSTEES]) {
 	const __int128 P = PRIMEP;
 	__int128 cf[params::poly_q::degree];
 

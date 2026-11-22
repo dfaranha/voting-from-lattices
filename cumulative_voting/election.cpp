@@ -41,7 +41,7 @@ using namespace std;
 #include "threshold.h"
 #include "vericrypt.hpp"
 
-static_assert(threshold::PARTIES == 4, "four trustees");
+static_assert(threshold::TRUSTEES == 4, "four trustees");
 
 static_assert(LS < NC * LC, "a valid ballot, and one vote over the budget, must exist");
 static_assert(NC <= P::degree, "one coefficient per candidate");
@@ -170,8 +170,8 @@ int main() {
 	 * committed to and published as S_j. */
 	t0 = chrono::steady_clock::now();
 	threshold::key *tk = threshold::key_new();
-	static threshold::secret share[threshold::PARTIES];
-	vector<uint8_t> S[threshold::PARTIES];
+	static threshold::secret share[threshold::TRUSTEES];
+	vector<uint8_t> S[threshold::TRUSTEES];
 	threshold::deal(share, S, sk.value, *tk);
 	double t_deal = seconds_since(t0);
 
@@ -306,16 +306,16 @@ int main() {
 	 * the tally with its proofs, as bytes; anyone reads them, checks every
 	 * proof, and only then combines. */
 	bool S_read = true;
-	for (int j = 0; j < threshold::PARTIES; j++) S_read &= threshold::commitment_reads(S[j]);
+	for (int j = 0; j < threshold::TRUSTEES; j++) S_read &= threshold::commitment_reads(S[j]);
 	check("the trustees' key-share commitments read back from their bytes", S_read);
 
 	const P &u = tally.c0, &v = tally.c1;
-	vector<uint8_t> pub[threshold::PARTIES];
-	threshold::part_sizes sz[threshold::PARTIES];
-	P t[threshold::PARTIES];
-	double t_prove[threshold::PARTIES], t_verify[threshold::PARTIES];
+	vector<uint8_t> pub[threshold::TRUSTEES];
+	threshold::part_sizes sz[threshold::TRUSTEES];
+	P t[threshold::TRUSTEES];
+	double t_prove[threshold::TRUSTEES], t_verify[threshold::TRUSTEES];
 	bool proved = true, read = true, lin = true, bnd = true;
-	for (int j = 0; j < threshold::PARTIES; j++) {
+	for (int j = 0; j < threshold::TRUSTEES; j++) {
 		t0 = chrono::steady_clock::now();
 		proved &= threshold::partial_decrypt(pub[j], sz[j], share[j], j, u, *tk);
 		t_prove[j] = seconds_since(t0);
@@ -342,7 +342,7 @@ int main() {
 
 	/* The attacks, on the last trustee. */
 	{
-		const int j = threshold::PARTIES - 1;
+		const int j = threshold::TRUSTEES - 1;
 		vector<uint8_t> bad;
 		threshold::part_sizes bs;
 		P tb;
@@ -387,7 +387,7 @@ int main() {
 		<< " ms (reference, no proof)\n";
 	cout << "    sizes: ballot proof (ciphertext included) " << proof_bytes() / 1024.0
 		<< " KiB\n";
-	cout << "\n    threshold decryption, " << threshold::PARTIES << " trustees: B_e = "
+	cout << "\n    threshold decryption, " << threshold::TRUSTEES << " trustees: B_e = "
 		<< (unsigned long long) sizes::B_E << ", B_Dec = "
 		<< (unsigned long long) sizes::B_DEC << ", B_Drown = "
 		<< (unsigned long long) sizes::B_DROWN << " (2^"
@@ -395,7 +395,7 @@ int main() {
 	cout << "    timing: dealer (shares and their commitments) " << 1000 * t_deal
 		<< " ms; combination " << 1000 * t_comb << " ms\n";
 	double sp = 0, sv = 0;
-	for (int j = 0; j < threshold::PARTIES; j++) {
+	for (int j = 0; j < threshold::TRUSTEES; j++) {
 		cout << "    trustee " << j + 1 << ": prove " << t_prove[j] << " s, verify "
 			<< t_verify[j] << " s; partial decryption " << sz[j].t / 1024.0
 			<< " KiB, noise commitment " << sz[j].Y / 1024.0 << " KiB, linear proof "
@@ -404,8 +404,8 @@ int main() {
 		sp += t_prove[j];
 		sv += t_verify[j];
 	}
-	cout << "    per trustee, mean: prove " << sp / threshold::PARTIES << " s, verify "
-		<< sv / threshold::PARTIES << " s; key-share commitment " << S[0].size() / 1024.0
+	cout << "    per trustee, mean: prove " << sp / threshold::TRUSTEES << " s, verify "
+		<< sv / threshold::TRUSTEES << " s; key-share commitment " << S[0].size() / 1024.0
 		<< " KiB\n\n";
 	cout << (failures ? "FAILED: " : "All checks passed: ") << checks - failures
 		<< " of " << checks << "\n";

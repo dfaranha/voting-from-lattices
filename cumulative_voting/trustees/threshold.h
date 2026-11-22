@@ -35,7 +35,7 @@
 namespace threshold {
 
 typedef zq::poly<4096> poly;
-static constexpr int PARTIES = sizes::PARTIES_;
+static constexpr int TRUSTEES = sizes::PARTIES_;
 
 /* The trustees' commitment key (lattice-verifiable-mixnet's BDLOP key), which
  * is public. */
@@ -52,7 +52,7 @@ struct secret {
 
 /* The dealer: the shares of sk (in the NTT domain, as BGV keeps it) and each
  * S_j as published bytes. */
-void deal(secret sh[PARTIES], std::vector<uint8_t> S[PARTIES], const poly &sk,
+void deal(secret sh[TRUSTEES], std::vector<uint8_t> S[TRUSTEES], const poly &sk,
 		key &ck);
 
 /* Whether S reads back as one commitment, and nothing more. */
@@ -87,7 +87,7 @@ verdict verify_partial(poly &t, const std::vector<uint8_t> &pub,
 
 /* m = (v - sum_j t_j) centred mod q, reduced mod p into [0, p), in the
  * coefficient domain; v and the t_j in the NTT domain. */
-void combine(poly &m, const poly &v, const poly t[PARTIES]);
+void combine(poly &m, const poly &v, const poly t[TRUSTEES]);
 
 /* Release the setup the bound proofs share. */
 void clear();
