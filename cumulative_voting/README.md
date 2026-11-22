@@ -1,8 +1,9 @@
 # Instructions
 
-The ring arithmetic, in R_q = Z_q[X]/(X^4096 + 1) with q = 4611686018326724609,
-is `include/zq.hpp`; the code no longer uses NFLlib. GMP is the only library it
-needs.
+The ring arithmetic, in R_q = Z_q[X]/(X^4096 + 1) with q = 2^80 - 196607 on
+branch `threshold` (4611686018326724609 on `election`), is `include/zq.hpp`;
+the code no longer uses NFLlib. GMP is the only library the ballot proof
+needs; the trustees' bound proof needs FLINT 3.1 or later.
 
 ## Ballot proofs are bound to the election and the voter
 `vericrypt` and `verify` take a context, bytes the caller chooses (`election`
@@ -24,12 +25,34 @@ be overridden at build time, e.g. `make CONFIG="-DNV=10 -DNC=8 -DLC=4 -DLS=8"`.
 The proofs are large at the default `LC = 32`, so `ulimit -s unlimited` may be
 needed.
 
+## Threshold decryption (branch `threshold`)
+The tally is decrypted by four trustees, as lattice-verifiable-mixnet does it,
+with the exact noise bound of ntru_voting_impl (`trustees/`, see
+`trustees/threshold.h` and `../PLAN-THRESHOLD.md`). A dealer shares the BGV key
+additively and publishes a BDLOP commitment to each share; for the tally
+(u, v) each trustee publishes t_j = s_j u + p E_j with E_j uniform in
+[-B_Drown, B_Drown], a commitment to E_j, a linear proof (lvm's `dlin_*`) and
+an exact proof that ||E_j||_inf <= B_Drown (lvm's PiSMALL engine at ntru's
+`PISMALL_DEC` relation: the digits of E_j + B_Drown, base 3 with a closing
+weight). Anyone verifies every publication from its bytes and computes
+(v - sum t_j) centred mod q, mod p. B_e, B_Dec, B_Drown and the digit count
+ND follow from `NV` and `LC` at compile time (`include/sizes.hpp`), which
+refuses an election too large for q (more than 1887 voters at `LC = 1`).
+
+The ported engine has its own tests: `make CONFIG="..." trustees-test`
+(BDLOP, and PiSMALL at the trustees' relation at TAU = 2; add `TAU=8` for a
+larger amortization).
+
 ## End-to-end election
 `election` runs a whole election with homomorphic tallying: every voter
 encrypts a random valid cumulative ballot and proves it valid, the board checks
-each proof, the accepted ciphertexts are added, and the decryptor decrypts the
-sum and proves the decryption correct with the proof of
-`../verifiable-decryption-BGV`, which the program then checks. It also checks
+each proof, the accepted ciphertexts are added, and the four trustees decrypt
+the sum as above (on branch `election`, one decryptor proves the decryption
+correct with the proof of `../verifiable-decryption-BGV`). On this branch it
+also checks that a trustee's wrong partial decryption, a trustee's noise past
+B_Drown, and a trustee's proofs moved to another trustee or ciphertext are
+rejected; the paragraphs below about the decryption proof describe branch
+`election`. It also checks
 that a ballot over the vote budget, a ballot with more than `LC` votes to one
 candidate, a ballot with a vote past the last candidate and a ballot changed
 after its proof are rejected, and that the

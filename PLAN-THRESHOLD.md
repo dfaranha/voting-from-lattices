@@ -75,7 +75,7 @@ compares like with like.*
 | 0 | Parameters (remaining) | lvm's B_DDec for our B_Drown and Pi_BND's sigma; final q; the ballot proof's MSIS/MLWE and BDLOP hiding at that q (estimator) |
 | 1 | Arithmetic | `zq.hpp` for the new prime, after lvm's 128-bit `zq.hpp` (pseudo-Mersenne reduction); every `uint64_t` coefficient path in vericrypt.cpp, util.hpp, BGV.hpp (encoding at log q bits, `mpz_mod_ui`, centring) |
 | 2 | Ballot proof | unchanged protocol at the new q; all existing ballot tests |
-| 3 | Threshold | port lvm's dealer, key-share commitments, partial decryptions, `dlin_*` and `pibnd` (DEC) to this tree; combining; tests: wrong partial decryption, noise out of bounds, proof moved to another trustee |
+| 3 | Threshold (**done** 2026-11-23) | port lvm's dealer, key-share commitments, partial decryptions, `dlin_*` and the exact bound (ntru's `PISMALL_DEC` on lvm's PiSMALL, not `pibnd`) to this tree; combining; tests: wrong partial decryption, noise out of bounds, proof moved to another trustee. Done in `cumulative_voting/trustees/` (`threshold.h`): TAU = 2 (TAU = 1 is unsupported by the engine), AEX_NR = 3, bounds from NV and LC in `include/sizes.hpp`; `election` 23 checks; about 10.2 MiB a trustee, nearly all the bound proof (V = WIDTH + ND = 36 at NV = 4) |
 | 4 | Measure | 1000 votes on alice next to `election`; BENCHMARKS.md, labelled as our variant |
 
 ## Pre-existing issues seen, not fixed here

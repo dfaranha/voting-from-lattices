@@ -4,15 +4,19 @@
  * A cumulative-voting election with homomorphic tallying, end to end: NV
  * voters each spread LS votes over NC candidates, at most LC to one; each
  * encrypts the ballot with BGV and proves it valid (vericrypt); the board
- * checks every proof; the accepted ciphertexts are added; the decryptor
- * decrypts the sum and proves the decryption correct with
- * ../verifiable-decryption-BGV; and anyone checks that proof and reads the
- * tally. Each ballot proof is bound to the election and the voter. It also
+ * checks every proof; the accepted ciphertexts are added; four trustees,
+ * holding additive shares of the secret key committed at key generation, each
+ * publish a partial decryption of the sum with drowning noise, a linear proof
+ * that it is consistent with their committed share and noise, and an exact
+ * proof that the noise is bounded (trustees/threshold.h, as
+ * lattice-verifiable-mixnet and ntru_voting_impl do it); and anyone checks
+ * every trustee's proofs, from their bytes, and combines the partial
+ * decryptions into the tally. Each ballot proof is bound to the election and the voter. It also
  * checks that invalid ballots (over the budget, over LC to a candidate, or with
  * a vote past the last candidate), a ballot changed after its proof, a ballot
  * proof moved to another voter or election, a second ballot from one voter, a
- * decryption proof moved to another tally or ciphertext, and decryption proofs
- * whose challenges the prover chose itself are all rejected. Exits non-zero if
+ * trustee's wrong partial decryption, a trustee's noise past its bound, and a
+ * trustee's proofs moved to another trustee or ciphertext are all rejected. Exits non-zero if
  * any check fails.
  *
  * Build and run with make election && ./election; the sizes are params.hpp's
@@ -20,6 +24,7 @@
  */
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <iostream>
 #include <memory>
@@ -31,7 +36,12 @@
  * as main.cpp does. */
 using namespace std;
 
+/* The trustees' half, first: params.hpp, which vericrypt.hpp includes,
+ * defines k as a macro. */
+#include "threshold.h"
 #include "vericrypt.hpp"
+
+static_assert(threshold::PARTIES == 4, "four trustees");
 
 static_assert(LS < NC * LC, "a valid ballot, and one vote over the budget, must exist");
 static_assert(NC <= P::degree, "one coefficient per candidate");
@@ -156,6 +166,15 @@ int main() {
 	auto ck = make_unique<comm_key_t>();
 	double t_keys = seconds_since(t0);
 
+	/* The trustees' commitment key, and the dealer: shares of sk, each
+	 * committed to and published as S_j. */
+	t0 = chrono::steady_clock::now();
+	threshold::key *tk = threshold::key_new();
+	static threshold::secret share[threshold::PARTIES];
+	vector<uint8_t> S[threshold::PARTIES];
+	threshold::deal(share, S, sk.value, *tk);
+	double t_deal = seconds_since(t0);
+
 	/* Voting and the board's check. */
 	double t_cast = 0, t_check = 0;
 	vector<uint64_t> expected(NC, 0);
@@ -164,6 +183,9 @@ int main() {
 	bool all_accepted = true, all_encoded = true;
 	auto pf = make_unique<proof_t>();
 	auto rd = make_unique<proof_t>();
+	/* The first accepted ballot's u, for a trustee's proof moved to another
+	 * ciphertext. */
+	P other_u;
 	vector<uint8_t> published(proof_bytes());
 	for (uint32_t i = 0; i < NV; i++) {
 		votes_t v = valid_votes();
@@ -179,6 +201,7 @@ int main() {
 		t_check += seconds_since(t0);
 
 		all_accepted &= ok;
+		if (ok && i == 0) other_u = rd->ct.c0;
 		if (ok) {
 			for (size_t j = 0; j < NC; j++) expected[j] += v[j];
 		}
@@ -279,6 +302,78 @@ int main() {
 	}
 	check("the decrypted tally is the votes cast", tally_ok);
 
+	/* Threshold decryption: each trustee publishes its partial decryption of
+	 * the tally with its proofs, as bytes; anyone reads them, checks every
+	 * proof, and only then combines. */
+	bool S_read = true;
+	for (int j = 0; j < threshold::PARTIES; j++) S_read &= threshold::commitment_reads(S[j]);
+	check("the trustees' key-share commitments read back from their bytes", S_read);
+
+	const P &u = tally.c0, &v = tally.c1;
+	vector<uint8_t> pub[threshold::PARTIES];
+	threshold::part_sizes sz[threshold::PARTIES];
+	P t[threshold::PARTIES];
+	double t_prove[threshold::PARTIES], t_verify[threshold::PARTIES];
+	bool proved = true, read = true, lin = true, bnd = true;
+	for (int j = 0; j < threshold::PARTIES; j++) {
+		t0 = chrono::steady_clock::now();
+		proved &= threshold::partial_decrypt(pub[j], sz[j], share[j], j, u, *tk);
+		t_prove[j] = seconds_since(t0);
+		t0 = chrono::steady_clock::now();
+		threshold::verdict d = threshold::verify_partial(t[j], pub[j], S[j], j, u, *tk);
+		t_verify[j] = seconds_since(t0);
+		read &= d.read;
+		lin &= d.lin;
+		bnd &= d.bnd;
+	}
+	check("every trustee publishes its partial decryption and proofs", proved);
+	check("every trustee's publication reads back from its bytes", read);
+	check("every trustee's linear proof of decryption verifies", lin);
+	check("every trustee's exact proof that its noise is bounded verifies", bnd);
+	t0 = chrono::steady_clock::now();
+	P combined;
+	threshold::combine(combined, v, t);
+	double t_comb = seconds_since(t0);
+	bool comb_ok = proved && read && lin && bnd;
+	for (size_t j = 0; j < P::degree; j++) {
+		comb_ok &= combined.data()[j] == (j < NC ? expected[j] : 0);
+	}
+	check("the trustees' combined tally is the votes cast", comb_ok);
+
+	/* The attacks, on the last trustee. */
+	{
+		const int j = threshold::PARTIES - 1;
+		vector<uint8_t> bad;
+		threshold::part_sizes bs;
+		P tb;
+
+		threshold::partial_decrypt(bad, bs, share[j], j, u, *tk,
+				threshold::cheat::t_plus_one);
+		threshold::verdict d = threshold::verify_partial(tb, bad, S[j], j, u, *tk);
+		check("a trustee whose partial decryption is wrong (t_j + 1) is rejected",
+				d.read && !d.lin && !d.ok());
+
+		threshold::partial_decrypt(bad, bs, share[j], j, u, *tk,
+				threshold::cheat::noise_past_bound);
+		d = threshold::verify_partial(tb, bad, S[j], j, u, *tk);
+		check("a trustee whose noise is past B_Drown is rejected by its bound proof",
+				d.read && d.lin && !d.bnd);
+
+		d = threshold::verify_partial(tb, pub[0], S[1], 1, u, *tk);
+		check("a trustee's proofs moved to another trustee are rejected",
+				d.read && !d.ok());
+		d = threshold::verify_partial(tb, pub[j], S[j], j, other_u, *tk);
+		check("a trustee's proofs moved to another ciphertext are rejected",
+				d.read && !d.ok());
+
+		bad = pub[j];
+		bad.push_back(0);
+		d = threshold::verify_partial(tb, bad, S[j], j, u, *tk);
+		check("a trustee's publication with a byte appended is refused", !d.ok());
+	}
+	threshold::clear();
+	threshold::key_free(tk);
+
 
 	cout << "\n    tally:";
 	for (size_t j = 0; j < NC; j++) cout << " " << (unsigned long long) result.data()[j];
@@ -286,11 +381,31 @@ int main() {
 	cout << "    timing, wall clock: keys " << t_keys << " s; voting "
 		<< t_cast << " s, " << 1000 * t_cast / NV << " ms per ballot; board check "
 		<< t_check << " s, " << 1000 * t_check / NV << " ms per ballot\n";
-	/* Branch threshold, phase 1: the tally is decrypted with the whole key and
-	 * no proof; the trustees' partial decryptions and their proofs replace
-	 * this in phase 3 (PLAN-THRESHOLD.md). */
-	cout << "    timing: decryption " << 1000 * t_decrypt << " ms (whole key, no proof yet)\n";
+	/* The whole-key decryption above is a reference for the tests only; the
+	 * tally is what the trustees' partial decryptions combine to. */
+	cout << "    timing: decryption with the whole key " << 1000 * t_decrypt
+		<< " ms (reference, no proof)\n";
 	cout << "    sizes: ballot proof (ciphertext included) " << proof_bytes() / 1024.0
+		<< " KiB\n";
+	cout << "\n    threshold decryption, " << threshold::PARTIES << " trustees: B_e = "
+		<< (unsigned long long) sizes::B_E << ", B_Dec = "
+		<< (unsigned long long) sizes::B_DEC << ", B_Drown = "
+		<< (unsigned long long) sizes::B_DROWN << " (2^"
+		<< log2((double) sizes::B_DROWN) << "), ND = " << sizes::ND << "\n";
+	cout << "    timing: dealer (shares and their commitments) " << 1000 * t_deal
+		<< " ms; combination " << 1000 * t_comb << " ms\n";
+	double sp = 0, sv = 0;
+	for (int j = 0; j < threshold::PARTIES; j++) {
+		cout << "    trustee " << j + 1 << ": prove " << t_prove[j] << " s, verify "
+			<< t_verify[j] << " s; partial decryption " << sz[j].t / 1024.0
+			<< " KiB, noise commitment " << sz[j].Y / 1024.0 << " KiB, linear proof "
+			<< sz[j].lin / 1024.0 << " KiB, bound proof " << sz[j].bnd / 1024.0
+			<< " KiB; " << pub[j].size() / 1024.0 << " KiB in all\n";
+		sp += t_prove[j];
+		sv += t_verify[j];
+	}
+	cout << "    per trustee, mean: prove " << sp / threshold::PARTIES << " s, verify "
+		<< sv / threshold::PARTIES << " s; key-share commitment " << S[0].size() / 1024.0
 		<< " KiB\n\n";
 	cout << (failures ? "FAILED: " : "All checks passed: ") << checks - failures
 		<< " of " << checks << "\n";

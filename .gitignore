@@ -55,3 +55,5 @@ dkms.conf
 cumulative_voting/obj/
 cumulative_voting/vericrypt
 cumulative_voting/election
+cumulative_voting/bdlop-test
+cumulative_voting/pismall-test
