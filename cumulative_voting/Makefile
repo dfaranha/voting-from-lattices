@@ -40,10 +40,12 @@ $(OBJ)/verdec_%.o: $(VERDEC)/%.cpp $(VERDEC)/*.h | $(OBJ)
 $(OBJ)/verdec_bridge.o: src/verdec_bridge.cpp include/verdec_bridge.h $(VERDEC)/*.h | $(OBJ)
 	$(CXX) -std=c++17 -O2 -march=native -pthread -I include -I $(VERDEC) -c $< -o $@
 
-election: election.cpp src/vericrypt.cpp include/*.hpp include/verdec_bridge.h \
-		$(LIBOBJ) $(OBJ)/verdec_bridge.o $(VERDEC_OBJ)
+# Branch threshold: the paper's single-decryptor proof (verdec_bridge, NTL)
+# is out of the election until the trustees' proofs replace it (phase 3 of
+# PLAN-THRESHOLD.md); its rules above are kept for reference.
+election: election.cpp src/vericrypt.cpp include/*.hpp $(LIBOBJ)
 	$(CXX) $(CXXFLAGS) -pthread election.cpp src/vericrypt.cpp $(LIBOBJ) \
-		$(OBJ)/verdec_bridge.o $(VERDEC_OBJ) -o $@ -lntl $(LIBS) -lm
+		-o $@ $(LIBS) -lm
 
 clean:
 	rm -rf $(OBJ) vericrypt election

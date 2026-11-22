@@ -75,8 +75,8 @@ void poly_inner_product_Zq(mpz_t &res, P &a, P &b){
 	mpz_init(tmp1);
 	mpz_init(tmp2);
 	for(size_t i=0;i<P::degree;i++){
-		mpz_set_ui(tmp1, a.data()[i]);
-		mpz_set_ui(tmp2, b.data()[i]);
+		zq::to_mpz(tmp1, a.data()[i]);
+		zq::to_mpz(tmp2, b.data()[i]);
 		mpz_addmul(res, tmp1, tmp2);
 	}
 }
@@ -170,7 +170,7 @@ void inv_galois_transform(P& out, P &p, int i){
 V _abs(V a){
 	P::signed_value_type tmp1;
 	BGV::util::center(tmp1, a, P::get_modulus(0), P::get_modulus(0) >> 1);
-	return (V) abs(tmp1);
+	return (V) (tmp1 < 0 ? -tmp1 : tmp1);
 }
 
 template<std::size_t LEN>

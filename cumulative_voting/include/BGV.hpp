@@ -384,8 +384,9 @@ double noise(SK const &sk,PK const &pk, C const &ct) {
 
 	for (auto &v : numerator) {
 		util::center(tmp, v, P::get_modulus(0), pk.qDivBy2);
-		logMax = std::max(logMax, std::log2(std::abs(tmp)));
-		tmpMax = std::max(tmpMax, std::abs(tmp));
+		const P::signed_value_type mag = tmp < 0 ? -tmp : tmp;
+		logMax = std::max(logMax, std::log2((double) mag));
+		tmpMax = std::max(tmpMax, mag);
 	}
 
 	// std::cout << "inf noise: " << tmpMax << std::endl;

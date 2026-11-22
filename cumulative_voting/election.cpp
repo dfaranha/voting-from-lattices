@@ -32,7 +32,6 @@
 using namespace std;
 
 #include "vericrypt.hpp"
-#include "verdec_bridge.h"
 
 static_assert(LS < NC * LC, "a valid ballot, and one vote over the budget, must exist");
 static_assert(NC <= P::degree, "one coefficient per candidate");
@@ -143,16 +142,6 @@ struct board_t {
 	}
 };
 
-/* ---------------------------------------------------------------------------
- * Coefficient arrays for the decryption proof, in [0, q).
- */
-typedef vector<uint64_t> coeffs_t;
-
-static coeffs_t coeffs(P p, bool ntt_form) {
-	if (ntt_form) p.invntt_pow_invphi();
-	return coeffs_t(p.begin(), p.end());
-}
-
 int main() {
 	cout << "\n** End-to-end test of cumulative voting with homomorphic tallying:\n\n";
 	cout << "    " << NV << " voters, " << NC << " candidates, at most " << LC
@@ -160,18 +149,11 @@ int main() {
 	cout << "    ballot proof: " << proof_bytes() / 1024.0 << " KiB as published ("
 		<< sizeof(proof_t) / 1024.0 << " KiB in memory)\n\n";
 
-	if (verdec::degree() != P::degree) {
-		cerr << "the decryption proof is for another degree" << endl;
-		return 1;
-	}
-
 	/* Keys. */
 	auto t0 = chrono::steady_clock::now();
 	sk_t sk;
 	pk_t pk(sk);
 	auto ck = make_unique<comm_key_t>();
-	verdec::setup(coeffs(pk.a, true).data(), coeffs(pk.b, true).data(),
-			coeffs(sk.value, true).data());
 	double t_keys = seconds_since(t0);
 
 	/* Voting and the board's check. */
@@ -211,7 +193,7 @@ int main() {
 		check("a published ballot proof with a byte appended is refused",
 				!proof_decode(*rd, longer.data(), longer.size()));
 		vector<uint8_t> wide(published);
-		size_t at = (parameters::MU + kappa + 2) * P::degree * 62;
+		size_t at = (parameters::MU + kappa + 2) * P::degree * zq::Q_BITS;
 		for (int b = 0; b < 33; b++) wide[(at + b) / 8] |= (uint8_t) (1u << ((at + b) % 8));
 		check("a published ballot proof with a response past its bound is refused",
 				!proof_decode(*rd, wide.data(), wide.size()));
@@ -297,77 +279,19 @@ int main() {
 	}
 	check("the decrypted tally is the votes cast", tally_ok);
 
-	coeffs_t u = coeffs(tally.c0, true), w = coeffs(tally.c1, true);
-	coeffs_t m = coeffs(result, false);
-
-	t0 = chrono::steady_clock::now();
-	verdec::proof *dp = verdec::prove(u.data(), w.data(), m.data());
-	vector<uint8_t> dbytes = verdec::encode(dp);
-	double t_dprove = seconds_since(t0);
-
-	/* Anyone: the proof as read from its bytes. The prover's own copy, which
-	 * holds the openings, is kept only for the forged proofs below. */
-	t0 = chrono::steady_clock::now();
-	verdec::proof *rp = verdec::decode(dbytes.data(), dbytes.size());
-	bool dec_ok = rp != nullptr && verdec::verify(rp, u.data(), w.data(), m.data());
-	double t_dverify = seconds_since(t0);
-	check("the decryption proof is published as bytes", !dbytes.empty() && rp != nullptr);
-	check("the proof of correct decryption verifies", dec_ok);
-	{
-		vector<uint8_t> longer(dbytes);
-		longer.push_back(0);
-		verdec::proof *lp = verdec::decode(longer.data(), longer.size());
-		check("a published decryption proof with a byte appended is refused", lp == nullptr);
-		if (lp != nullptr) verdec::release(lp);
-	}
-	if (rp == nullptr) rp = dp;	/* the tests below need a proof to move */
-
-	{
-		coeffs_t other = m;
-		other[0] = (other[0] + 1) % plaintextModulus;
-		check("the decryption proof does not verify for another tally",
-				!verdec::verify(rp, u.data(), w.data(), other.data()));
-	}
-	{
-		/* The same plaintext under another ciphertext: the tally plus a fresh
-		 * encryption of zero. */
-		BGV::ciphertext_t zero;
-		P none{0};
-		BGV::encrypt_poly(zero, pk, none);
-		BGV::ciphertext_t moved = tally;
-		moved += zero;
-		coeffs_t u2 = coeffs(moved.c0, true), w2 = coeffs(moved.c1, true);
-		check("the decryption proof does not verify for another ciphertext",
-				!verdec::verify(rp, u2.data(), w2.data(), m.data()));
-	}
-	{
-		bool eq;
-		bool accepted = verdec::verify_forged(verdec::SHORTNESS, dp, u.data(),
-				w.data(), m.data(), &eq);
-		check("a shortness proof with a challenge of its own is rejected",
-				eq && !accepted);
-		accepted = verdec::verify_forged(verdec::LINEAR, dp, u.data(), w.data(),
-				m.data(), &eq);
-		check("a linear proof with a challenge of its own is rejected",
-				eq && !accepted);
-		accepted = verdec::verify_forged(verdec::NOISE_ROW, dp, u.data(),
-				w.data(), m.data(), &eq);
-		check("a shortness proof with a long noise row is rejected",
-				eq && !accepted);
-	}
-	if (rp != dp) verdec::release(rp);
-	verdec::release(dp);
 
 	cout << "\n    tally:";
-	for (size_t j = 0; j < NC; j++) cout << " " << result.data()[j];
+	for (size_t j = 0; j < NC; j++) cout << " " << (unsigned long long) result.data()[j];
 	cout << "\n    log2 of the tally's noise: " << BGV::noise(sk, pk, tally) << "\n";
 	cout << "    timing, wall clock: keys " << t_keys << " s; voting "
 		<< t_cast << " s, " << 1000 * t_cast / NV << " ms per ballot; board check "
 		<< t_check << " s, " << 1000 * t_check / NV << " ms per ballot\n";
-	cout << "    timing: decryption " << 1000 * t_decrypt << " ms; its proof "
-		<< t_dprove << " s to prove, " << t_dverify << " s to verify\n";
+	/* Branch threshold, phase 1: the tally is decrypted with the whole key and
+	 * no proof; the trustees' partial decryptions and their proofs replace
+	 * this in phase 3 (PLAN-THRESHOLD.md). */
+	cout << "    timing: decryption " << 1000 * t_decrypt << " ms (whole key, no proof yet)\n";
 	cout << "    sizes: ballot proof (ciphertext included) " << proof_bytes() / 1024.0
-		<< " KiB; decryption proof " << dbytes.size() / 1024.0 << " KiB\n\n";
+		<< " KiB\n\n";
 	cout << (failures ? "FAILED: " : "All checks passed: ") << checks - failures
 		<< " of " << checks << "\n";
 	return failures != 0;

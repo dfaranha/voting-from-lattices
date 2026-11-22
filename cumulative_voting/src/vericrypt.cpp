@@ -326,7 +326,7 @@ void vericrypt(proof_t &p, const pk_t &pubkey,const comm_key_t& commkey, const P
 		mpz_t ls_mpz, gamma3_mpz;
 		mpz_init(ls_mpz);
 		mpz_init(gamma3_mpz);
-		mpz_set_ui(ls_mpz, (V)LS);
+		mpz_set_ui(ls_mpz, (unsigned long) LS);
 
 		p.h = g;
 		for(int _mu = 0; _mu<k;_mu++){
@@ -351,19 +351,19 @@ void vericrypt(proof_t &p, const pk_t &pubkey,const comm_key_t& commkey, const P
 			gammas[3*_mu+1].invntt_pow_invphi();
 			gammas[3*_mu+2].invntt_pow_invphi();
 			add_sum_weights(pis[3], gammas[3*_mu + 2].data()[0]);
-			mpz_set_ui(gamma3_mpz, gammas[3*_mu + 2].data()[0]);
+			zq::to_mpz(gamma3_mpz, gammas[3*_mu + 2].data()[0]);
 
 			utils::poly_inner_product_Zq(ug, p.ct.c0, gammas[3*_mu]);
 			utils::poly_inner_product_Zq(ug, p.ct.c1, gammas[3*_mu+1]);
 			mpz_addmul(ug, gamma3_mpz, ls_mpz);
-			mpz_mod_ui(ug, ug, P::get_modulus(0));
+			const V ugq = zq::mod_mpz(ug);
 
 
 			tmp = inner_product(pis.begin(), pis.end(), shat.begin(), P{0});
 			tmp = const_d * tmp;
 			tmp.invntt_pow_invphi();
 
-			tmp = tmp - P{(V)mpz_get_ui(ug)};
+			tmp = tmp - P{ugq};
 			tmp2 = tmp;
 			tmp3 = {0};
 			for(int i=0;i<k;i++){
@@ -676,7 +676,7 @@ bool verify(proof_t &p, const comm_key_t &commkey, const pk_t &pubkey,
 	mpz_t ls_mpz, gamma3_mpz;
 	mpz_init(ls_mpz);
 	mpz_init(gamma3_mpz);
-	mpz_set_ui(ls_mpz, (V)LS);
+	mpz_set_ui(ls_mpz, (unsigned long) LS);
 
 	P t = {plaintextModulus};
 	t.ntt_pow_phi();
@@ -703,12 +703,12 @@ bool verify(proof_t &p, const comm_key_t &commkey, const pk_t &pubkey,
 		gammas[3*_mu+1].invntt_pow_invphi();
 		gammas[3*_mu+2].invntt_pow_invphi();
 		add_sum_weights(pis[3], gammas[3*_mu + 2].data()[0]);
-		mpz_set_ui(gamma3_mpz, gammas[3*_mu + 2].data()[0]);
+		zq::to_mpz(gamma3_mpz, gammas[3*_mu + 2].data()[0]);
 
 		utils::poly_inner_product_Zq(ug, p.ct.c0, gammas[3*_mu]);
 		utils::poly_inner_product_Zq(ug, p.ct.c1, gammas[3*_mu+1]);
 		mpz_addmul(ug, gamma3_mpz, ls_mpz);
-		mpz_mod_ui(ug, ug, (unsigned long int) P::get_modulus(0));
+		const V ugq = zq::mod_mpz(ug);
 
 		tmp = inner_product(pis.begin(), pis.end(), p.t.t.begin(), P{0});
 		tmp = const_d * tmp;
@@ -717,7 +717,7 @@ bool verify(proof_t &p, const comm_key_t &commkey, const pk_t &pubkey,
 //		tmp = tmp + tmp2;
 		tmp.invntt_pow_invphi();
 
-		tmp = tmp - P{(V)mpz_get_ui(ug)};
+		tmp = tmp - P{ugq};
 		tmp2 = tmp;
 		tmp3 = {0};
 		for(int i=0;i<k;i++){
@@ -799,7 +799,7 @@ bool verify(proof_t &p, const comm_key_t &commkey, const pk_t &pubkey,
 
 namespace {
 
-const int Q_BITS = 62;			/* q < 2^62 */
+const int Q_BITS = zq::Q_BITS;		/* q < 2^80 */
 const int Z_BITS = 33;			/* 2 (delta_1 - beta_1) - 1 values */
 const uint64_t Z_MAX = (uint64_t) delta_1 - beta_1 - 1;
 
@@ -807,15 +807,15 @@ struct bits_t {
 	uint8_t *buf;
 	size_t len, at;
 	bool bad;
-	void put(uint64_t v, int n) {
+	void put(V v, int n) {
 		for (int i = 0; i < n; i++, at++)
 			if ((v >> i) & 1) buf[at / 8] |= (uint8_t) (1u << (at % 8));
 	}
-	uint64_t get(int n) {
-		uint64_t v = 0;
+	V get(int n) {
+		V v = 0;
 		if ((at + n + 7) / 8 > len) { bad = true; return 0; }
 		for (int i = 0; i < n; i++, at++)
-			v |= (uint64_t) ((buf[at / 8] >> (at % 8)) & 1) << i;
+			v |= (V) ((buf[at / 8] >> (at % 8)) & 1) << i;
 		return v;
 	}
 };
@@ -827,17 +827,17 @@ void put_uniform(bits_t &w, const P &a, size_t from = 0) {
 void get_uniform(bits_t &r, P &a, size_t from = 0) {
 	for (size_t i = 0; i < from; i++) a.data()[i] = 0;
 	for (size_t i = from; i < P::degree; i++) {
-		uint64_t v = r.get(Q_BITS);
+		V v = r.get(Q_BITS);
 		if (v >= P::get_modulus(0)) { r.bad = true; v = 0; }
 		a.data()[i] = v;
 	}
 }
 
 bool put_short(bits_t &w, const P &a) {
-	const uint64_t q = P::get_modulus(0);
+	const V q = P::get_modulus(0);
 	bool ok = true;
 	for (size_t i = 0; i < P::degree; i++) {
-		uint64_t v = a.data()[i];
+		V v = a.data()[i];
 		/* centred: v in [0, Z_MAX] or q - v in [1, Z_MAX] */
 		if (v <= Z_MAX) w.put(v + Z_MAX, Z_BITS);
 		else if (q - v <= Z_MAX) w.put(Z_MAX - (q - v), Z_BITS);
@@ -847,9 +847,9 @@ bool put_short(bits_t &w, const P &a) {
 }
 
 void get_short(bits_t &r, P &a) {
-	const uint64_t q = P::get_modulus(0);
+	const V q = P::get_modulus(0);
 	for (size_t i = 0; i < P::degree; i++) {
-		uint64_t u = r.get(Z_BITS);
+		V u = r.get(Z_BITS);
 		if (u > 2 * Z_MAX) { r.bad = true; u = Z_MAX; }
 		a.data()[i] = (u >= Z_MAX) ? u - Z_MAX : q - (Z_MAX - u);
 	}

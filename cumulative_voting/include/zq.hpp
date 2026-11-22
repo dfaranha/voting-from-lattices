@@ -1,13 +1,15 @@
 /*
  * zq.hpp
  *
- * Arithmetic in R_q = Z_q[X]/(X^N + 1) for q = 4611686018326724609, the prime
- * this code took from NFLlib, which it no longer uses.
+ * Arithmetic in R_q = Z_q[X]/(X^N + 1) for q = 2^80 - 196607 (branch
+ * threshold; the election branch has the paper's q = 4611686018326724609 < 2^62,
+ * which leaves no room for the trustees' drowning noise: PLAN-THRESHOLD.md).
  *
  * zq::poly implements the part of NFLlib's poly that the code here calls, with
  * the same meaning, so that BGV.hpp, BDLOP.hpp and vericrypt.cpp did not have
  * to change: a polynomial is N coefficients in [0, q), kept in one 32-byte
- * aligned array, so sizeof(poly) and the bytes the hashes absorb are as before.
+ * aligned array of unsigned __int128, 16 bytes a coefficient, which is what the
+ * hashes absorb.
  * As in NFLlib, + - * act coefficient-wise, so * is the ring product only on
  * polynomials in NTT form (ntt_pow_phi).
  *
@@ -55,33 +57,52 @@ namespace zq {
 
 typedef unsigned __int128 u128;
 
-static constexpr uint64_t Q = 4611686018326724609ULL;	/* < 2^62, 2^25 | Q - 1 */
+/* Q = 2^80 - 196607, prime, 2^16 | Q - 1 (branch threshold: see
+ * PLAN-THRESHOLD.md; the paper's 2^62-bit prime leaves no room for the
+ * trustees' drowning noise). C = 2^80 mod Q. */
+static constexpr u128 C = 196607;
+static constexpr u128 Q = ((u128) 1 << 80) - C;
+static constexpr u128 MASK80 = ((u128) 1 << 80) - 1;
+static constexpr int Q_BITS = 80;
 
-/* a * b mod Q for a, b < Q, by Barrett reduction: with k = 62 and
- * mu = floor(2^124 / Q), the estimate (x >> 61) * mu >> 63 is at most two
- * below floor(x / Q), so two conditional subtractions finish it. */
-static inline uint64_t mulmod(uint64_t a, uint64_t b) {
-	static const uint64_t MU = (uint64_t) ((((u128) 1) << 124) / Q);
-	u128 x = (u128) a * b;
-	uint64_t q1 = (uint64_t) (x >> 61);
-	uint64_t q3 = (uint64_t) (((u128) q1 * MU) >> 63);
-	uint64_t r = (uint64_t) x - q3 * Q;
-	r -= (r >= Q) ? Q : 0;
-	r -= (r >= Q) ? Q : 0;
-	return r;
+/* a * b mod Q for a, b < Q, after lattice-verifiable-mixnet's zq.hpp: split
+ * each operand into 64 and 16 bits, and fold the 160-bit product with
+ * 2^80 = C (mod Q), twice; no division. */
+static inline u128 csub(u128 r) {
+	r -= Q;
+	return r + (Q & -(r >> 127));
 }
 
-static inline uint64_t addmod(uint64_t a, uint64_t b) {
-	uint64_t r = a + b;
-	return r - ((r >= Q) ? Q : 0);
+static inline u128 addmod(u128 a, u128 b) {
+	return csub(a + b);
 }
 
-static inline uint64_t submod(uint64_t a, uint64_t b) {
-	return (a >= b) ? a - b : a + Q - b;
+static inline u128 submod(u128 a, u128 b) {
+	u128 r = a - b;
+	return r + (Q & -(r >> 127));
 }
 
-static inline uint64_t powmod(uint64_t a, uint64_t e) {
-	uint64_t r = 1;
+/* x mod Q for x = hi 2^80 + lo with hi, lo < 2^80. */
+static inline u128 fold(u128 hi, u128 lo) {
+	u128 y = hi * C + lo;					/* < 2^98 */
+	y = (y >> 80) * C + (y & MASK80);		/* < 2^80 + 2^36 < 2 Q */
+	return csub(y);
+}
+
+static inline u128 mulmod(u128 a, u128 b) {
+	const uint64_t a0 = (uint64_t) a, a1 = (uint64_t) (a >> 64);
+	const uint64_t b0 = (uint64_t) b, b1 = (uint64_t) (b >> 64);
+	const u128 p00 = (u128) a0 * b0;
+	const u128 mid = (u128) a0 * b1 + (u128) a1 * b0 + (p00 >> 64);	/* < 2^82 */
+	const u128 top = (u128) a1 * b1 + (mid >> 64);			/* < 2^33 */
+	const uint64_t w0 = (uint64_t) p00, w1 = (uint64_t) mid, w2 = (uint64_t) top;
+	const u128 lo = (u128) w0 | ((u128) (w1 & 0xffff) << 64);
+	const u128 hi = (u128) (w1 >> 16) | ((u128) w2 << 48);
+	return fold(hi, lo);
+}
+
+static inline u128 powmod(u128 a, u128 e) {
+	u128 r = 1;
 	while (e) {
 		if (e & 1) r = mulmod(r, a);
 		a = mulmod(a, a);
@@ -90,15 +111,21 @@ static inline uint64_t powmod(uint64_t a, uint64_t e) {
 	return r;
 }
 
-/* w * b mod Q for a fixed w < Q, with wp = floor(w * 2^64 / Q): Shoup. */
-static inline uint64_t mulshoup(uint64_t w, uint64_t wp, uint64_t b) {
-	uint64_t qh = (uint64_t) (((u128) wp * b) >> 64);
-	uint64_t r = w * b - qh * Q;
-	return r - ((r >= Q) ? Q : 0);
+/* An unsigned __int128 to and from GMP, which has no 128-bit setters. */
+static inline void to_mpz(mpz_t out, u128 v) {
+	const uint64_t w[2] = { (uint64_t) v, (uint64_t) (v >> 64) };
+	mpz_import(out, 2, -1, sizeof(uint64_t), 0, 0, w);
 }
-
-static inline uint64_t shoup_const(uint64_t w) {
-	return (uint64_t) ((((u128) w) << 64) / Q);
+/* in mod Q, in [0, Q), for any in, negative ones too. */
+static inline u128 mod_mpz(mpz_srcptr in) {
+	mpz_t r, m;
+	uint64_t w[2] = { 0, 0 };
+	mpz_inits(r, m, nullptr);
+	to_mpz(m, Q);
+	mpz_mod(r, in, m);
+	mpz_export(w, nullptr, -1, sizeof(uint64_t), 0, 0, r);
+	mpz_clears(r, m, nullptr);
+	return (u128) w[0] | ((u128) w[1] << 64);
 }
 
 /* The stream every sampler draws from: SHAKE256 keyed from the system. */
@@ -130,16 +157,16 @@ public:
 
 /* Twiddle factors of the negacyclic NTT of degree N: psi a primitive 2N-th
  * root of unity, found from the smallest quadratic non-residue, and its
- * powers in bit-reversed order with their Shoup constants. */
+ * powers in bit-reversed order. */
 template <size_t N> struct ntt_tables {
-	uint64_t w[N], wp[N];		/* psi^brv(i), forward */
-	uint64_t iw[N], iwp[N];		/* -psi^brv(i), inverse */
-	uint64_t ninv, ninvp;
+	u128 w[N];		/* psi^brv(i), forward */
+	u128 iw[N];		/* -psi^brv(i), inverse */
+	u128 ninv;
 	ntt_tables() {
 		static_assert((N & (N - 1)) == 0, "N a power of two");
-		uint64_t g = 2;
+		u128 g = 2;
 		while (powmod(g, (Q - 1) / 2) != Q - 1) g++;
-		uint64_t psi = powmod(g, (Q - 1) / (2 * N));
+		u128 psi = powmod(g, (Q - 1) / (2 * N));
 		if (powmod(psi, N) != Q - 1) {
 			throw std::runtime_error("zq: no primitive 2N-th root of unity");
 		}
@@ -149,12 +176,9 @@ template <size_t N> struct ntt_tables {
 			size_t r = 0;
 			for (unsigned b = 0; b < logn; b++) r |= ((i >> b) & 1) << (logn - 1 - b);
 			w[i] = powmod(psi, r);
-			wp[i] = shoup_const(w[i]);
 			iw[i] = (Q - w[i]) % Q;
-			iwp[i] = shoup_const(iw[i]);
 		}
 		ninv = powmod(N, Q - 2);
-		ninvp = shoup_const(ninv);
 	}
 	static ntt_tables const &get() {
 		static ntt_tables t;
@@ -164,9 +188,8 @@ template <size_t N> struct ntt_tables {
 
 template <size_t Degree> class poly {
 public:
-	typedef uint64_t value_type;
-	typedef int64_t signed_value_type;
-	typedef u128 greater_value_type;
+	typedef u128 value_type;
+	typedef __int128 signed_value_type;
 	typedef value_type *iterator;
 	typedef value_type const *const_iterator;
 	static constexpr size_t degree = Degree;
@@ -191,7 +214,7 @@ public:
 		}
 		size_t i = 0;
 		for (auto const &v : values) {
-			_data[i++] = mpz_fdiv_ui(v.get_mpz_t(), Q);
+			_data[i++] = mod_mpz(v.get_mpz_t());
 		}
 		for (; i < Degree; i++) _data[i] = 0;
 	}
@@ -225,15 +248,15 @@ public:
 		for (; i < Degree; i++) _data[i] = 0;
 	}
 
-	/* Uniform in [0, q). q > 2^61, so a 62-bit draw is kept with probability
-	 * above 1/2; in fact q is within 2^37 of 2^62, so almost always. */
+	/* Uniform in [0, q), by rejection on 80-bit draws: q is within 2^18 of
+	 * 2^80, so a draw is kept almost always. */
 	void set_uniform() {
 		value_type buf[Degree];
 		size_t i = 0;
 		while (i < Degree) {
 			prng::get().bytes((uint8_t *) buf, sizeof(buf));
 			for (size_t j = 0; j < Degree && i < Degree; j++) {
-				value_type v = buf[j] & ((1ULL << 62) - 1);
+				value_type v = buf[j] & MASK80;
 				if (v < Q) _data[i++] = v;
 			}
 		}
@@ -246,7 +269,7 @@ public:
 		const uint64_t range = 2 * ub - 1;
 		uint64_t mask = 1;
 		while (mask < range) mask = (mask << 1) | 1;
-		value_type buf[Degree];
+		uint64_t buf[Degree];
 		size_t i = 0;
 		while (i < Degree) {
 			prng::get().bytes((uint8_t *) buf, sizeof(buf));
@@ -274,22 +297,16 @@ public:
 	static mpz_srcptr moduli_product() {
 		static struct m {
 			mpz_t v;
-			m() { mpz_init_set_ui(v, Q); }
+			m() { mpz_init(v); to_mpz(v, Q); }
 		} mod;
 		return mod.v;
 	}
 
 	template <class A> void poly2mpz(A &out) const {
-		for (size_t i = 0; i < Degree; i++) mpz_set_ui(out[i], _data[i]);
+		for (size_t i = 0; i < Degree; i++) to_mpz(out[i], _data[i]);
 	}
 	template <class A> void mpz2poly(A const &in) {
-		mpz_t t;
-		mpz_init(t);
-		for (size_t i = 0; i < Degree; i++) {
-			mpz_mod_ui(t, in[i], Q);
-			_data[i] = mpz_get_ui(t);
-		}
-		mpz_clear(t);
+		for (size_t i = 0; i < Degree; i++) _data[i] = mod_mpz(in[i]);
 	}
 
 	/* Forward negacyclic NTT, in place: Cooley-Tukey, psi folded in. */
@@ -299,9 +316,9 @@ public:
 		for (size_t len = Degree / 2; len >= 1; len >>= 1) {
 			for (size_t start = 0; start < Degree; start += 2 * len) {
 				k++;
-				const uint64_t w = T.w[k], wp = T.wp[k];
+				const u128 w = T.w[k];
 				for (size_t j = start; j < start + len; j++) {
-					uint64_t t = mulshoup(w, wp, _data[j + len]);
+					u128 t = mulmod(w, _data[j + len]);
 					_data[j + len] = submod(_data[j], t);
 					_data[j] = addmod(_data[j], t);
 				}
@@ -315,16 +332,16 @@ public:
 		for (size_t len = 1; len < Degree; len <<= 1) {
 			for (size_t start = 0; start < Degree; start += 2 * len) {
 				k--;
-				const uint64_t w = T.iw[k], wp = T.iwp[k];
+				const u128 w = T.iw[k];
 				for (size_t j = start; j < start + len; j++) {
-					uint64_t t = _data[j];
+					u128 t = _data[j];
 					_data[j] = addmod(t, _data[j + len]);
-					_data[j + len] = mulshoup(w, wp, submod(t, _data[j + len]));
+					_data[j + len] = mulmod(w, submod(t, _data[j + len]));
 				}
 			}
 		}
 		for (size_t j = 0; j < Degree; j++) {
-			_data[j] = mulshoup(T.ninv, T.ninvp, _data[j]);
+			_data[j] = mulmod(T.ninv, _data[j]);
 		}
 	}
 
