@@ -3,7 +3,7 @@
  *
  * Serialisation of a proof, and the only place that says how many bytes one
  * takes. (lattice-verifiable-mixnet's include/serial.h; on this tree's q, a
- * uniform coefficient is 80 bits, zq::Q_BITS, where it was 88, and the
+ * uniform coefficient is 88 bits, zq::Q_BITS, as there, and the
  * SOUNDNESS.md cited below is lattice-verifiable-mixnet's.)
  *
  * Every size in SOUNDNESS.md used to be computed by hand from the
@@ -218,7 +218,7 @@ static inline int64_t get_rice(bits & b, int k) {
 	return unzigzag(u);
 }
 
-/** Write a uniform ring element: every coefficient, in the 80 bits of q. */
+/** Write a uniform ring element: every coefficient, in the 88 bits of q. */
 static_assert(zq::Q_BITS > 64 && zq::Q_BITS <= 128, "a coefficient is two words");
 static inline void put_uniform(bits & b, const params::poly_q & p) {
 	for (size_t i = 0; i < params::poly_q::degree; i++) {

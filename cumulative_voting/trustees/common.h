@@ -2,7 +2,7 @@
  * The trustees' half of the program: lattice-verifiable-mixnet's include/
  * common.h, trimmed to what its commitments, its linear proof of decryption
  * and its PiSMALL engine use, on this tree's ring (include/zq.hpp,
- * q = 2^80 - 196607) and this election's plaintext modulus.
+ * q = 2^88 - 25 2^16 + 1) and this election's plaintext modulus.
  *
  * Nothing here is included by the voters' half (election.cpp, vericrypt):
  * params.hpp defines k as a macro and this file defines WIDTH, HEIGHT, SIZE
@@ -48,10 +48,11 @@ using namespace std;
 #define SIZE        2
 #endif
 /* Large modulus. Not named here: it is params::poly_q::moduli_product(), the
- * prime q = 2^80 - 196607 of include/zq.hpp. q = 1 mod 2^16, so it is 1 mod
- * 2N and Z_q supports the length-16384 NTT the AEx encoding needs. 3 is the
- * smallest non-residue, which keeps Y^2 - 3 irreducible and so lets pismall
- * draw its challenges from the quadratic extension; see AEX_NR there. */
+ * prime q = 2^88 - 25 2^16 + 1 of include/zq.hpp, lattice-verifiable-mixnet's.
+ * q = 1 mod 2^16, so it is 1 mod 2N and Z_q supports the length-16384 NTT the
+ * AEx encoding needs. 5 is the smallest non-residue, which keeps Y^2 - 5
+ * irreducible and so lets pismall draw its challenges from the quadratic
+ * extension; see AEX_NR there. */
 /* Small modulus: the election's plaintext modulus p (include/sizes.hpp),
  * where lattice-verifiable-mixnet has 2. */
 #define PRIMEP      plaintextModulus
@@ -75,7 +76,7 @@ using namespace std;
 static_assert(PARTIES == sizes::PARTIES_, "one count of trustees");
 
 namespace params {
-    /* One 80-bit prime, q = 2^80 - 196607 (include/zq.hpp). The plaintext
+    /* One 88-bit prime, q = 2^88 - 25 2^16 + 1 (include/zq.hpp). The plaintext
      * ring is the same type, as in lattice-verifiable-mixnet. */
     using poly_p = zq::poly<DEGREE>;
     using poly_q = zq::poly<DEGREE>;

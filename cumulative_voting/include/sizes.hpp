@@ -61,39 +61,17 @@ static constexpr int PARTIES_ = 4;
 static constexpr u128 DEG = 4096;
 static constexpr u128 P_MOD = plaintextModulus;
 
-/* ||e||_inf of the tally's noise e = sum_i (e r_i + e2_i - s e1_i), except
- * with probability 2^-128: each coefficient is a sum of NV (2N + 1)
- * independent terms in [-1, 1], so by Hoeffding and a union bound over the
- * N = 2^12 coefficients,
+/* B_Dec, the bound on ||v - s u||_inf for the tally, in the worst case, the
+ * convention of ntru_voting_impl and lattice-verifiable-mixnet: the tally
+ * decrypts to m + p e with ||m||_inf <= NV LC and e = sum_i (e r_i + e2_i -
+ * s e1_i), every key and encryption polynomial ternary, so each of the NV
+ * ballots adds at most N + 1 + N to a coefficient of e:
  *
- *   B_e = ceil(sqrt(2 NV (2N + 1) (128 + log2(2N)) ln 2)),   log2(2N) = 13.
+ *   B_Dec = p NV (2N + 1) + NV LC,   2^46.22 at NV = 1000, LC = 1.
  *
- * In integers: ln 2 < LN2_NUM / LN2_DEN, rounded up at the 16th digit, so the
- * B_e found is the true one or (when the radicand is within 10^-16 of a
- * square) one more, never less; it is the least b with
- * b^2 LN2_DEN >= 2 NV (2N + 1) 141 LN2_NUM, by bisection, and the squaring
- * is the check. 40019 at NV = 1000. */
-static constexpr u128 LN2_NUM = 6931471805599454ULL;	/* ln 2 = 0.69314718055994530942... */
-static constexpr u128 LN2_DEN = 10000000000000000ULL;
-static constexpr u128 BE_RADICAND = 2 * (u128) NV * (2 * DEG + 1) * (128 + 13) * LN2_NUM;
-static constexpr u128 ceil_sqrt_scaled(u128 lo, u128 hi) {
-	/* the least b in (lo, hi] with b^2 LN2_DEN >= BE_RADICAND, given that
-	 * lo fails and hi passes */
-	return hi - lo <= 1 ? hi
-		: ((lo + (hi - lo) / 2) * (lo + (hi - lo) / 2) * LN2_DEN >= BE_RADICAND
-			? ceil_sqrt_scaled(lo, lo + (hi - lo) / 2)
-			: ceil_sqrt_scaled(lo + (hi - lo) / 2, hi));
-}
-static_assert(NV >= 1 && NV <= 1000000, "the bisection below is sized for up to 10^6 voters");
-/* 2^22 passes for NV up to 10^6 (B_e is then about 2^20.3), and keeps every
- * square times LN2_DEN below 2^98. */
-static_assert(((u128) 1 << 44) * LN2_DEN >= BE_RADICAND, "the bisection starts above B_e");
-static constexpr u128 B_E = ceil_sqrt_scaled(0, (u128) 1 << 22);
-static_assert(B_E * B_E * LN2_DEN >= BE_RADICAND
-		&& (B_E - 1) * (B_E - 1) * LN2_DEN < BE_RADICAND,
-		"B_e is the least integer whose square covers the radicand");
-
-/* B_Dec: the tally decrypts to m + p e with ||m||_inf <= NV LC. */
+ * (Commit a3f818c sized it by a 2^-128 tail bound instead, 2^38.54, with
+ * q = 2^80 - 196607; that run is in BENCHMARKS.md, 2026-11-23.) */
+static constexpr u128 B_E = (u128) NV * (2 * DEG + 1);
 static constexpr u128 B_DEC = P_MOD * B_E + (u128) NV * LC;
 
 /* The drowning noise each trustee adds, ||E_j||_inf <= B_Drown: the lvm
@@ -102,8 +80,8 @@ static constexpr u128 B_DROWN = ((u128) 1 << 40) * B_DEC / (P_MOD * PARTIES_);
 
 /* Correctness and soundness of the combination: v - sum_j t_j is
  * m + p (e - sum_j E_j), at most B_Dec + p xi_2 B_Drown, and has to stay
- * below (q - 1) / 2 for its centred residue to be that integer. It holds for
- * NV up to 1887 at LC = 1 (2^79.0 there). */
+ * below (q - 1) / 2 for its centred residue to be that integer. At
+ * q = 2^88 - 25 2^16 + 1 it holds for NV up to 1717 at LC = 1. */
 static_assert(B_DEC + P_MOD * PARTIES_ * B_DROWN <= (zq::Q - 1) / 2,
 		"B_Dec + p xi_2 B_Drown exceeds (q - 1)/2: q is too small for this many votes");
 static_assert(B_DROWN < ((u128) 1 << 62), "B_Drown and its digits fit 64 bits");

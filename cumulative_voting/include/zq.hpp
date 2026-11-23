@@ -1,7 +1,7 @@
 /*
  * zq.hpp
  *
- * Arithmetic in R_q = Z_q[X]/(X^N + 1) for q = 2^80 - 196607 (branch
+ * Arithmetic in R_q = Z_q[X]/(X^N + 1) for q = 2^88 - 25 2^16 + 1 (branch
  * threshold; the election branch has the paper's q = 4611686018326724609 < 2^62,
  * which leaves no room for the trustees' drowning noise: PLAN-THRESHOLD.md).
  *
@@ -78,17 +78,19 @@ namespace zq {
 
 typedef unsigned __int128 u128;
 
-/* Q = 2^80 - 196607, prime, 2^16 | Q - 1 (branch threshold: see
+/* Q = 2^88 - 25 2^16 + 1, prime, 2^16 | Q - 1, lattice-verifiable-mixnet's
+ * modulus, so that the threshold decryption is sized under its worst-case
+ * B_Dec convention at its security (branch threshold: see
  * PLAN-THRESHOLD.md; the paper's 2^62-bit prime leaves no room for the
- * trustees' drowning noise). C = 2^80 mod Q. */
-static constexpr u128 C = 196607;
-static constexpr u128 Q = ((u128) 1 << 80) - C;
-static constexpr u128 MASK80 = ((u128) 1 << 80) - 1;
-static constexpr int Q_BITS = 80;
+ * trustees' drowning noise). C = 2^88 mod Q. */
+static constexpr u128 C = ((u128) 25 << 16) - 1;
+static constexpr u128 Q = ((u128) 1 << 88) - C;
+static constexpr u128 MASK88 = ((u128) 1 << 88) - 1;
+static constexpr int Q_BITS = 88;
 
 /* a * b mod Q for a, b < Q, after lattice-verifiable-mixnet's zq.hpp: split
- * each operand into 64 and 16 bits, and fold the 160-bit product with
- * 2^80 = C (mod Q), twice; no division. */
+ * each operand into 64 and 24 bits, and fold the 176-bit product with
+ * 2^88 = C (mod Q), twice; no division. */
 static inline u128 csub(u128 r) {
 	r -= Q;
 	return r + (Q & -(r >> 127));
@@ -103,10 +105,10 @@ static inline u128 submod(u128 a, u128 b) {
 	return r + (Q & -(r >> 127));
 }
 
-/* x mod Q for x = hi 2^80 + lo with hi, lo < 2^80. */
+/* x mod Q for x = hi 2^88 + lo with hi, lo < 2^88. */
 static inline u128 fold(u128 hi, u128 lo) {
-	u128 y = hi * C + lo;					/* < 2^98 */
-	y = (y >> 80) * C + (y & MASK80);		/* < 2^80 + 2^36 < 2 Q */
+	u128 y = hi * C + lo;					/* < 2^110 */
+	y = (y >> 88) * C + (y & MASK88);		/* < 2^88 + 2^44 < 2 Q */
 	return csub(y);
 }
 
@@ -114,11 +116,11 @@ static inline u128 mulmod(u128 a, u128 b) {
 	const uint64_t a0 = (uint64_t) a, a1 = (uint64_t) (a >> 64);
 	const uint64_t b0 = (uint64_t) b, b1 = (uint64_t) (b >> 64);
 	const u128 p00 = (u128) a0 * b0;
-	const u128 mid = (u128) a0 * b1 + (u128) a1 * b0 + (p00 >> 64);	/* < 2^82 */
-	const u128 top = (u128) a1 * b1 + (mid >> 64);			/* < 2^33 */
+	const u128 mid = (u128) a0 * b1 + (u128) a1 * b0 + (p00 >> 64);	/* < 2^90 */
+	const u128 top = (u128) a1 * b1 + (mid >> 64);			/* < 2^49 */
 	const uint64_t w0 = (uint64_t) p00, w1 = (uint64_t) mid, w2 = (uint64_t) top;
-	const u128 lo = (u128) w0 | ((u128) (w1 & 0xffff) << 64);
-	const u128 hi = (u128) (w1 >> 16) | ((u128) w2 << 48);
+	const u128 lo = (u128) w0 | ((u128) (w1 & ((1ULL << 24) - 1)) << 64);
+	const u128 hi = (u128) (w1 >> 24) | ((u128) w2 << 40);
 	return fold(hi, lo);
 }
 
@@ -356,15 +358,15 @@ public:
 		}
 	}
 
-	/* Uniform in [0, q), by rejection on 80-bit draws: q is within 2^18 of
-	 * 2^80, so a draw is kept almost always. */
+	/* Uniform in [0, q), by rejection on 88-bit draws: q is within 2^21 of
+	 * 2^88, so a draw is kept almost always. */
 	void set_uniform() {
 		value_type buf[Degree];
 		size_t i = 0;
 		while (i < Degree) {
 			prng::get().bytes((uint8_t *) buf, sizeof(buf));
 			for (size_t j = 0; j < Degree && i < Degree; j++) {
-				value_type v = buf[j] & MASK80;
+				value_type v = buf[j] & MASK88;
 				if (v < Q) _data[i++] = v;
 			}
 		}

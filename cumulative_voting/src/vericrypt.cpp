@@ -799,7 +799,7 @@ bool verify(proof_t &p, const comm_key_t &commkey, const pk_t &pubkey,
 
 namespace {
 
-const int Q_BITS = zq::Q_BITS;		/* q < 2^80 */
+const int Q_BITS = zq::Q_BITS;		/* q < 2^88 */
 const int Z_BITS = 33;			/* 2 (delta_1 - beta_1) - 1 values */
 const uint64_t Z_MAX = (uint64_t) delta_1 - beta_1 - 1;
 

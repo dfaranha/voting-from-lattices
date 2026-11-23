@@ -37,9 +37,9 @@
 
 /* floor(log2(q)). A challenge is a uniform element of R_q and the ring is
  * fully split into N copies of Z_q, so what a false statement needs is a
- * challenge vanishing in one slot, which is 1 / q. (87 at
- * lattice-verifiable-mixnet's q = 2^88 - 25 2^16 + 1.) */
-static constexpr int Q_LOG2 = 79;
+ * challenge vanishing in one slot, which is 1 / q. q = 2^88 - 25 2^16 + 1,
+ * lattice-verifiable-mixnet's own. */
+static constexpr int Q_LOG2 = 87;
 static_assert(((zq::u128) 1 << Q_LOG2) <= zq::MODULUS && zq::MODULUS < ((zq::u128) 1 << (Q_LOG2 + 1)),
 		"Q_LOG2 is floor(log2(q))");
 
@@ -51,10 +51,10 @@ static_assert(((zq::u128) 1 << Q_LOG2) <= zq::MODULUS && zq::MODULUS < ((zq::u12
  * mixnet's SOUNDNESS.md section 7 -- so the 1 / q a slot is a heuristic. The
  * LIN_REPS challenges come from one hash of all LIN_REPS first messages, so
  * re-rolling any of them re-rolls all, and a forged relation has to survive
- * every one of them at once: (1 / q)^LIN_REPS, 2^-158 here. */
+ * every one of them at once: (1 / q)^LIN_REPS, 2^-174 here. */
 static constexpr int LIN_REPS = (LEVEL + Q_LOG2 - 1) / Q_LOG2;
 static_assert(LIN_REPS > 1, "one linear proof cannot reach LEVEL on its own");
-static_assert(LIN_REPS == 2, "two repetitions at q = 2^80 - 196607");
+static_assert(LIN_REPS == 2, "two repetitions at q = 2^88 - 25 2^16 + 1");
 
 /* The LIN_REPS challenges the hash commits to, from the stream keyed with it
  * and switched back to the secret one straight after. */

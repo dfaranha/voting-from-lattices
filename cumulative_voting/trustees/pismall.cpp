@@ -19,7 +19,7 @@
 
 /* PiSMALL, the amortized exact proof of lattice-verifiable-mixnet's
  * src/pismall.cpp, which already runs on zq::poly<4096> over one prime, here on
- * this tree's q = 2^80 - 196607 (include/zq.hpp), for one relation: the
+ * this tree's q = 2^88 - 25 2^16 + 1 (include/zq.hpp), for one relation: the
  * trustees' exact bound on their drowning noise, ntru_voting_impl's
  * PISMALL_DEC (src/ntru_pismall.cpp), at the end of this file.
  *
@@ -74,20 +74,19 @@ namespace PISMALL_NS {
 static_assert(TAU >= 2, "the length-TAU transforms need TAU >= 2");
 
 /* --- GR(q, AEX_DEG), the challenge domain ---------------------------------
- * A challenge drawn from Z_q is worth deg/q, which at q = 2^80 is not enough
+ * A challenge drawn from Z_q is worth deg/q, which at q = 2^88 is not enough
  * for one pass; drawing it from the Galois extension of degree AEX_DEG makes
  * it deg/q^AEX_DEG. Y^AEX_DEG - AEX_NR is irreducible because AEX_NR is a
  * non-residue modulo q and q = 1 mod 4. See the tower below, and
  * lattice-verifiable-mixnet's SOUNDNESS.md section 5.5.
  *
- * q = 2^80 - 196607 is 1 mod 2^16, so -1 and 2 are squares, and 2 mod 3, so
- * that (3/q) = (q/3) = (2/3) = -1 by quadratic reciprocity (q = 1 mod 4): 3 is
- * the smallest non-residue. (It was 5 for lattice-verifiable-mixnet's
- * q = 2^88 - 25 2^16 + 1, which is 1 mod 3.) The test at the bottom of this
- * file checks it rather than assuming it, and so does pismall_lib_init().
- * Being 3, multiplying by it is two modular additions instead of a multiply
- * and a reduction. */
-#define AEX_NR      3
+ * q = 2^88 - 25 2^16 + 1 is 1 mod 2^16, so -1 and 2 are squares, and 1 mod 3,
+ * which makes 3 a square too. 5 is the smallest non-residue (as in
+ * lattice-verifiable-mixnet, whose q this is; it was 3 at the q = 2^80 - 196607
+ * of commit a3f818c). The test at the bottom of this file checks it rather
+ * than assuming it, and so does pismall_lib_init(). Being 5, multiplying by it
+ * is three modular additions instead of a multiply and a reduction. */
+#define AEX_NR      5
 
 /* Coefficient sets a witness component can be proven to live in. The pointwise
  * identity is the product of (f - v) over the set, so its degree is the size
@@ -126,12 +125,13 @@ static inline aex_set_t aex_set_at(size_t k, size_t l) {
 
 /* r <- AEX_NR * a, by addition. Must double into a temporary: gr_inv calls
  * this in place, and accumulating into r would compound the doubling. */
-static_assert(AEX_NR == 3, "gr_mul_nr multiplies by 3");
+static_assert(AEX_NR == 5, "gr_mul_nr multiplies by 5");
 static void gr_mul_nr(fmpz_t r, const fmpz_t a, const fmpz_mod_ctx_t ctx) {
 	fmpz_t d;
 
 	fmpz_init(d);
 	fmpz_mod_add(d, a, a, ctx);
+	fmpz_mod_add(d, d, d, ctx);
 	fmpz_mod_add(r, d, a, ctx);
 	fmpz_clear(d);
 }
@@ -140,7 +140,7 @@ static void gr_mul_nr(fmpz_t r, const fmpz_t a, const fmpz_mod_ctx_t ctx) {
  * algebraic term of Lemma 2 is 18 TAU / q^AEX_DEG. With q two 44-bit primes it
  * was 18 TAU / p_min^AEX_DEG, since an adversary worked modulo one of them,
  * and degree 2 gave only 2^-74, so it was 4. With q prime, degree 2 is
- * 2^-150 at q = 2^80 and TAU = 2 (2^-160 at lattice-verifiable-mixnet's 2^88)
+ * 2^-166 at q = 2^88 and TAU = 2
  * and one pass carries the whole thing; 4 is kept as an option. */
 #ifndef AEX_DEG
 #define AEX_DEG     2
@@ -460,7 +460,7 @@ static void pismall_prover_free(void) {
 
 /* --- Arithmetic and transforms modulo q ------------------------------- */
 
-/* A value of Z_q. q is one 80-bit prime (include/zq.hpp), so a value is one
+/* A value of Z_q. q is one 88-bit prime (include/zq.hpp), so a value is one
  * unsigned __int128 and the arithmetic is zq's. */
 typedef zq::u128 aex_w;
 
@@ -2408,7 +2408,7 @@ static size_t pismall_lib_bytes(const pismall_proof_t * pi) {
 /* The proof as published bytes, per pass: com (c1 and its R rows) and its
  * opening rd (ternary, 2 bits a coefficient); f and h, N uniform coefficients
  * each; rf and rh; the Merkle root; the ETA opened columns, each symbol at the
- * 80 bits of q (zq::Q_BITS) rather than the 16 bytes it is held in; their paths. The column
+ * 88 bits of q (zq::Q_BITS) rather than the 16 bytes it is held in; their paths. The column
  * indices are not sent: the verifier draws them from the transcript
  * (aex_sample_I), as it did to check the ones it was given, and the depth of
  * the tree is fixed by AEX_COLS. */
