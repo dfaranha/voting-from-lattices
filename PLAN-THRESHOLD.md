@@ -76,7 +76,7 @@ compares like with like.*
 | 1 | Arithmetic | `zq.hpp` for the new prime, after lvm's 128-bit `zq.hpp` (pseudo-Mersenne reduction); every `uint64_t` coefficient path in vericrypt.cpp, util.hpp, BGV.hpp (encoding at log q bits, `mpz_mod_ui`, centring) |
 | 2 | Ballot proof | unchanged protocol at the new q; all existing ballot tests |
 | 3 | Threshold (**done** 2026-11-23) | port lvm's dealer, key-share commitments, partial decryptions, `dlin_*` and the exact bound (ntru's `PISMALL_DEC` on lvm's PiSMALL, not `pibnd`) to this tree; combining; tests: wrong partial decryption, noise out of bounds, proof moved to another trustee. Done in `cumulative_voting/trustees/` (`threshold.h`): TAU = 2 (TAU = 1 is unsupported by the engine), AEX_NR = 3, bounds from NV and LC in `include/sizes.hpp`; `election` 23 checks; about 10.2 MiB a trustee, nearly all the bound proof (V = WIDTH + ND = 36 at NV = 4) |
-| 4 | Measure | **Done 2026-11-23** (`d9b097d`): 1000 votes on alice, 23 of 23 checks, 37 min 27 s; voter 1397 ms, board 820 ms, ballot 883.0 KiB; each trustee 2.01 s / 0.63 s, 11 303.6 KiB; 929 KiB a vote against 782 for `election`. In ~/projects/mixnets/BENCHMARKS.md, labelled as our variant |
+| 4 | Measure | **Done 2026-11-23**, 1000 votes on alice, 23 of 23 checks each. Worst-case B_Dec at lvm's q = 2^88 - 25 2^16 + 1 (`8367e94`, run as `5b03136`, the same tree; the like-for-like run): 41 min 7 s; voter 1531 ms, board 904 ms, ballot 935.0 KiB; each trustee 2.38 s / 0.79 s, 13 917.3 KiB; 991 KiB a vote against 782 for `election`. Tail bound at q = 2^80 - 196607 (`d9b097d`): 37 min 27 s, 929 KiB a vote. In ~/projects/mixnets/BENCHMARKS.md, labelled as our variant |
 
 ## Pre-existing issues seen, not fixed here
 
