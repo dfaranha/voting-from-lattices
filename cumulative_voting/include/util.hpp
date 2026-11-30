@@ -3,6 +3,8 @@
 #include <cstddef>
 
 #include <algorithm>
+#include <vector>
+#include <map>
 #include <iostream>
 
 extern "C" {
@@ -107,8 +109,6 @@ void galois_transform(P &out, P &p, size_t i){
 		const size_t r = ji % l;
 		res.data()[r] = ((ji / l) & 1) ? modulus - c : c;
 	}
-
-
 	out = res;
 }
 
@@ -143,26 +143,45 @@ _Mn modInverse(_Mn a, _Mn m){
 	return x;
 }
 
+/* Slot permutation of X -> X^g in NTT form: slot s holds f(r_s), and
+ * f(X^g) at r_s is f(r_s^g), the slot of r_s^g. Built once per g from NTT(X). */
+inline const std::vector<uint32_t> &ntt_auto_perm(size_t g){
+	/* A map, so that a reference returned for one g stays valid when
+	 * another is added. */
+	static std::map<size_t, std::vector<uint32_t>> cache;
+	auto hit = cache.find(g);
+	if(hit != cache.end()) return hit->second;
+	P x; x.data()[1] = 1; x.ntt_pow_phi();
+	std::vector<std::pair<V, uint32_t>> idx(P::degree);
+	for(size_t s=0;s<P::degree;s++) idx[s] = {x.data()[s], (uint32_t) s};
+	std::sort(idx.begin(), idx.end());
+	std::vector<uint32_t> perm(P::degree);
+	for(size_t s=0;s<P::degree;s++){
+		V t = zq::powmod(x.data()[s], (V) g);
+		auto it = std::lower_bound(idx.begin(), idx.end(), std::make_pair(t, (uint32_t) 0));
+		if(it == idx.end() || it->first != t){ cerr << "ntt_auto_perm" << endl; exit(-1); }
+		perm[s] = it->second;
+	}
+	return cache.emplace(g, std::move(perm)).first->second;
+}
+
+/* out = p(X^g) for p in NTT form, without leaving it. */
+inline void ntt_automorphism(P &out, const P &p, size_t g){
+	const auto &perm = ntt_auto_perm(g);
+	P tmp;
+	for(size_t s=0;s<P::degree;s++) tmp.data()[s] = p.data()[perm[s]];
+	out = tmp;
+}
+
 void inv_galois_transform(P& out, P &p, int i){
-	// re-think about implementation
-
 	int l = P::degree;
-
 	if( !gcd(l, i) ){
 		cerr << "no such transformation" << endl;
 		exit(-1);
 		return;
 	}
-
-	//	cout << i << endl;
-	// find multiplicative inverse mod 2l
 	i = modInverse(i, 2*l);
-	//	cout << i << endl;
-	//	poly_type res;
-	p.invntt_pow_invphi();
-	galois_transform(out,p,i);
-	out.ntt_pow_phi();
-	//	memcpy(&out, &res, sizeof(out));
+	ntt_automorphism(out, p, (size_t) i);
 }
 
 

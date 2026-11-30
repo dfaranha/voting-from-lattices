@@ -2071,7 +2071,7 @@ static int pismall_prover(commit_t & com, gr_t & x, fmpz_mod_poly_t f[V][AEX_DEG
 	int ok, own = v == NULL;
 
 	if (own) {
-		pismall_prover_alloc(false);
+		pismall_prover_alloc(TAU <= 8);	/* rows kept: aex_open reads them instead of re-encoding */
 	}
 	/* The prover reads the witness only as coefficients: in extraction, in
 	 * both encodings of the rows and in f and h. So it is put in the

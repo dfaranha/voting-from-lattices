@@ -144,7 +144,8 @@ void vericrypt(proof_t &p, const pk_t &pubkey,const comm_key_t& commkey, const P
 	shake128_inc_finalize(&state);
 	shake128_inc_squeeze(thash,SYMBYTES, &state);
 
-	array<BDLOP::comm_rnd_t<kappa>, k> y;
+	/* every y[i] is drawn at the top of the loop below */
+	vector<BDLOP::comm_rnd_t<kappa>> y(k, BDLOP::comm_rnd_t<kappa>(BDLOP::comm_rnd_t<kappa>::unsampled_t{}));
 
 	// start rejection sampling
 	P* alphas = alloc_aligned<P, 32>(4*k, P{0});
@@ -303,14 +304,10 @@ void vericrypt(proof_t &p, const pk_t &pubkey,const comm_key_t& commkey, const P
 
 		array<P, 4> pis;
 		P pka = pubkey.a;
-		pka.invntt_pow_invphi();
-		utils::poly_transpose(pka);
-		pka.ntt_pow_phi();
+		utils::ntt_automorphism(pka, pka, 2*P::degree - 1); // X -> X^-1
 
 		P pkb = pubkey.b;
-		pkb.invntt_pow_invphi();
-		utils::poly_transpose(pkb);
-		pkb.ntt_pow_phi();
+		utils::ntt_automorphism(pkb, pkb, 2*P::degree - 1); // X -> X^-1
 
 		V kinv = (V) utils::modInverse((P::signed_value_type) k, (P::signed_value_type) P::get_modulus(0)); // k * kinv = 1 mod q
 
@@ -653,14 +650,10 @@ bool verify(proof_t &p, const comm_key_t &commkey, const pk_t &pubkey,
 
 	array<P, 4> pis;
 	P pka = pubkey.a;
-	pka.invntt_pow_invphi();
-	utils::poly_transpose(pka);
-	pka.ntt_pow_phi();
+	utils::ntt_automorphism(pka, pka, 2*P::degree - 1); // X -> X^-1
 
 	P pkb = pubkey.b;
-	pkb.invntt_pow_invphi();
-	utils::poly_transpose(pkb);
-	pkb.ntt_pow_phi();
+	utils::ntt_automorphism(pkb, pkb, 2*P::degree - 1); // X -> X^-1
 
 	//P Xmu, X{0,1};
 	//X.ntt_pow_phi();
@@ -808,14 +801,20 @@ struct bits_t {
 	size_t len, at;
 	bool bad;
 	void put(V v, int n) {
-		for (int i = 0; i < n; i++, at++)
-			if ((v >> i) & 1) buf[at / 8] |= (uint8_t) (1u << (at % 8));
+		while (n > 0) {
+			int off = at % 8, take = std::min(n, 8 - off);
+			buf[at / 8] |= (uint8_t) (((unsigned) v & ((1u << take) - 1)) << off);
+			v >>= take; at += take; n -= take;
+		}
 	}
 	V get(int n) {
 		V v = 0;
 		if ((at + n + 7) / 8 > len) { bad = true; return 0; }
-		for (int i = 0; i < n; i++, at++)
-			v |= (V) ((buf[at / 8] >> (at % 8)) & 1) << i;
+		for (int got = 0; got < n; ) {
+			int off = at % 8, take = std::min(n - got, 8 - off);
+			v |= (V) ((buf[at / 8] >> off) & ((1u << take) - 1)) << got;
+			got += take; at += take;
+		}
 		return v;
 	}
 };
