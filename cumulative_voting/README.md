@@ -3,9 +3,9 @@
 The ring arithmetic, in R_q = Z_q[X]/(X^4096 + 1) with q = 2^80 - 196607 on
 branch `threshold` (4611686018326724609 on `election`), is `include/zq.hpp`;
 the code no longer uses NFLlib. GMP is the only library the ballot proof
-needs; the trustees' bound proof needs FLINT 3.1 or later. The single decryptor's
-proof of correct decryption, kept from branch `election`, no longer uses NTL
-(see below).
+needs; the trustees' bound proof needs FLINT 3.1 or later. The single
+decryptor's proof of correct decryption, kept from branch `election`, no
+longer uses NTL (see below).
 
 ## Ballot proofs are bound to the election and the voter
 `vericrypt` and `verify` take a context, bytes the caller chooses (`election`
