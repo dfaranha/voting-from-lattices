@@ -63,12 +63,12 @@ reimplemented without NTL in `src/verdec_bridge.cpp`, on its own copy of the
 ring arithmetic (`include/zq62.hpp`, the same q, in a namespace of its own).
 It is the same proof: the same commitments, linear proof and proof of
 shortness, the same Fiat-Shamir transcripts and the same encoding, so proofs
-made by either implementation verify under the other. Two things differ: the
+made by either implementation verify under the other. What differs: the
 masks are sampled from the discrete Gaussian exactly (`include/dgauss.hpp`,
 Canonne-Kamath-Steinke's sampler, integer arithmetic only), where the NTL code
 rounded a continuous Gaussian in double precision, and all randomness comes
 from SHAKE256 keyed from the system (`zq62::prng`), where it used NTL's
-generator and `rand()`; and norms and inner products are computed exactly.
+generator and `rand()`; norms and inner products are computed exactly.
 `include/verdec_bridge.h` keeps the coefficient-array interface the NTL code
 needed, so the proof is still compiled apart from `params.hpp`'s macros.
 
