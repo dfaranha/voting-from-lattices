@@ -2,10 +2,11 @@
  * verdec_bridge.h
  *
  * The proof of correct decryption of ../verifiable-decryption-BGV, for the
- * tally. That code is built on NTL and its parameters.h defines N, q, p and B
- * at global scope, while params.hpp here #defines k, NV, NC and others, so the
- * two cannot share a translation unit. This interface passes plain arrays:
- * DEGREE coefficients in [0, q), in the coefficient domain (not NTT form).
+ * tally, as reimplemented without NTL in src/verdec_bridge.cpp. That code
+ * defined N, q, p and B at global scope, while params.hpp here #defines k, NV,
+ * NC and others, so the two could not share a translation unit; this
+ * interface, kept, passes plain arrays: DEGREE coefficients in [0, q), in the
+ * coefficient domain (not NTT form).
  *
  * The two codebases share the ring Z_q[X]/(X^4096 + 1), q = 4611686018326724609,
  * the plaintext modulus p = 10000009 and the BGV form v - s u = m + p d, under
@@ -23,8 +24,8 @@ namespace verdec {
 /* The ring degree the decryption proof is built for. */
 size_t degree();
 
-/* The decryptor's keys: commits to s and keeps it for proving. Seeds NTL's
- * generator, and rand(), from the operating system. */
+/* The decryptor's keys: draws the commitment key, commits to s and keeps it
+ * for proving. Randomness from SHAKE256 keyed from the operating system. */
 void setup(const uint64_t a[], const uint64_t b[], const uint64_t s[]);
 
 struct proof;
