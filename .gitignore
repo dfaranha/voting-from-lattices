@@ -57,3 +57,5 @@ cumulative_voting/vericrypt
 cumulative_voting/election
 cumulative_voting/bdlop-test
 cumulative_voting/pismall-test
+cumulative_voting/verdec-test
+cumulative_voting/verdec-oracle

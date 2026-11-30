@@ -8,7 +8,9 @@ Check `smile` directory for instructions.
 Check `cumulative_voting` directory for instructions.
 
 ## Verifiable Decryption
-Check `verifiable-decryption-BGV` directory for more information.
+Check `verifiable-decryption-BGV` directory for more information. That code
+uses NTL; `cumulative_voting` runs the same proof reimplemented without it, and
+keeps the NTL code as the reference its `make oracle` checks against.
 
 ## End-to-end Election with Homomorphic Tallying
 `cumulative_voting/election` runs the ballot correctness proofs and the
