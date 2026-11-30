@@ -27,6 +27,10 @@ public:
 	std::array<P, parameters::LAMBDA> rem;
 
 
+	/* No sampling: for masks that are drawn before they are read. */
+	struct unsampled_t {};
+	explicit comm_rnd_t(unsampled_t) {}
+
 	comm_rnd_t(){
 
 		for(std::size_t i=0;i<parameters::MU;i++){

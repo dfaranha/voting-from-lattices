@@ -246,12 +246,19 @@ public:
 		const uint64_t range = 2 * ub - 1;
 		uint64_t mask = 1;
 		while (mask < range) mask = (mask << 1) | 1;
-		value_type buf[Degree];
+		/* as few bytes a draw as the mask needs, in chunks sized to what is
+		 * still missing (was: 8 bytes a draw, a whole Degree of them a pass) */
+		const unsigned nb = (64 - __builtin_clzll(mask) + 7) / 8;
+		uint8_t buf[512 * 8];
 		size_t i = 0;
 		while (i < Degree) {
-			prng::get().bytes((uint8_t *) buf, sizeof(buf));
-			for (size_t j = 0; j < Degree && i < Degree; j++) {
-				uint64_t v = buf[j] & mask;
+			const size_t left = Degree - i;
+			const size_t want = std::min<size_t>(512, left + left / 2 + 8);
+			prng::get().bytes(buf, want * nb);
+			for (size_t j = 0; j < want && i < Degree; j++) {
+				uint64_t v = 0;
+				std::memcpy(&v, buf + j * nb, nb);
+				v &= mask;
 				if (v >= range) continue;
 				/* v in [0, 2ub - 2]; centre it on 0. */
 				_data[i++] = (v < ub) ? v : Q + v - range;
