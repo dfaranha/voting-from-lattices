@@ -97,16 +97,15 @@ void galois_transform(P &out, P &p, size_t i){
 	}
 
 	V modulus = P::get_modulus(0);
-	P res{0}, tmp;
-	int q,r;
+	/* X^j -> X^(j i): a signed permutation, i odd, so each coefficient of
+	 * res is written once (was: one full-polynomial add per coefficient). */
+	P res;
 	for(size_t j=0;j<l;j++){
-		if(p.data()[j] == 0) continue;
-		tmp.set(0);
-		q = j*i / l;
-		r = (j*i)%l;
-		if(q & 1) tmp.data()[r] = modulus - p.data()[j];
-		else tmp.data()[r] = p.data()[j];
-		res = res + tmp;
+		const V c = p.data()[j];
+		if(c == 0) continue;
+		const size_t ji = j*i;
+		const size_t r = ji % l;
+		res.data()[r] = ((ji / l) & 1) ? modulus - c : c;
 	}
 
 
